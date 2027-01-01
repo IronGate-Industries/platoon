@@ -342,18 +342,32 @@ def test_agent_stops_at_the_step_limit(project):
     assert summary.startswith("stopped after 3 steps")
 
 
-def test_desktop_request_uses_desktop_only_tools_and_rejects_project_tools(project):
-    tools, _ = runner(project)
+def test_notepad_java_request_uses_short_desktop_sequence(project):
+    class FakeTools:
+        def __init__(self):
+            self.calls = []
+
+        def call(self, name, args):
+            self.calls.append((name, args))
+            if name == "screenshot":
+                return "data:image/jpeg;base64,ZmFrZQ=="
+            return "ok"
+
+    tools = FakeTools()
     seen = []
 
     def generate(messages):
-        seen.append(messages[0]["content"])
-        return '{"tool": "list_files", "args": {"path": "."}}'
+        seen.append(messages)
+        return "DONE: The Java Hello World program is visible in Notepad."
 
     result = run_agent(
-        'Open Notepad and make a Java program that prints Hello World',
+        'Open Notepad and make a program written in java that prints "Hello World"',
         generate, tools, project, say=lambda s: None,
     )
-    assert "desktop automation assistant" in seen[0]
-    assert "read_file" not in seen[0]
-    assert "non-desktop tool" in result
+    assert [name for name, _ in tools.calls] == [
+        "hotkey", "type_text", "press_key", "type_text", "screenshot"
+    ]
+    assert tools.calls[0][1] == {"keys": ["win", "r"]}
+    assert "System.out.println" in tools.calls[3][1]["text"]
+    assert result == "The Java Hello World program is visible in Notepad."
+    assert seen[0][-1]["content"][1]["type"] == "image_url"
