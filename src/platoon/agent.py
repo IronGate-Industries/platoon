@@ -120,7 +120,7 @@ def run_agent(
                 messages.append({
                     "role": "user",
                     "content": [
-                        {"type": "text", "text": f"TOOL RESULT ({name}):\\n{result}\\n\\nLIVE SCREEN AFTER ACTION:"},
+                        {"type": "text", "text": f"TOOL RESULT ({name}):\n{result}\n\nLIVE SCREEN AFTER ACTION:"},
                         {"type": "image_url", "image_url": {"url": refreshed}},
                     ],
                 })
