@@ -229,13 +229,32 @@ def run_agent(
         if result.startswith(("error:", "denied:")):
             return f"Notepad is open, but I could not enter the Java program: {result}"
         verified, evidence = verify_screen(
-            "Does the visible Notepad editing area contain this complete Java Hello World source: "
-            "public class Main, a main method, and System.out.println(\"Hello World\")? "
-            "Answer YES only if the code is visibly present."
+            "Carefully read the actual text visible in the Notepad editor. Is the entire Java source "
+            "present exactly, including the lines 'public class Main {', "
+            "'public static void main(String[] args) {', "
+            "'System.out.println(\\\"Hello World\\\");', and both closing braces? "
+            "Do not repeat this question. Reply exactly 'DONE: YES - exact source is visible' "
+            "or 'DONE: NO - <quote the visible text and identify what is missing>'."
         )
+        if not verified:
+            # A single corrective paste is safe here because this task explicitly
+            # requested replacing the editor contents with this generated program.
+            if stopped():
+                return "stopped by you (Shift+Alt+R)"
+            tools.call("hotkey", {"keys": ["ctrl", "a"]})
+            result = tools.call("type_text", {"text": source})
+            if result.startswith(("error:", "denied:")):
+                return f"Notepad is open, but the corrective paste failed: {result}"
+            verified, evidence = verify_screen(
+                "Read the visible Notepad text. Confirm whether the complete Java program is now present: "
+                "'public class Main {', 'public static void main(String[] args) {', "
+                "'System.out.println(\\\"Hello World\\\");', and both closing braces. "
+                "Answer exactly 'DONE: YES - complete source is visible' or "
+                "'DONE: NO - <briefly quote what is visible>'."
+            )
         if verified:
             return f"Java Hello World program entered in Notepad. {evidence}"
-        return f"I entered the program, but the live desktop view did not confirm it: {evidence}"
+        return f"The Java source was pasted, but visual verification still disagreed: {evidence}"
 
     messages = [
         {"role": "system", "content": system_prompt(workspace, screen_inspection=screen_inspection, desktop_task=desktop_task)},
