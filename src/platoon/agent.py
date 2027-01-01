@@ -95,7 +95,6 @@ def run_agent(
     max_steps: int = MAX_STEPS,
     should_stop: Callable[[], bool] | None = None,
     initial_image: str | None = None,
-    should_stop: Callable[[], bool] | None = None,
 ) -> str:
     user_content: Any = task
     if initial_image and initial_image.startswith("data:image/"):
