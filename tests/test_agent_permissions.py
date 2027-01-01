@@ -340,3 +340,20 @@ def test_agent_stops_at_the_step_limit(project):
         tools, project, say=lambda s: None, max_steps=3,
     )
     assert summary.startswith("stopped after 3 steps")
+
+
+def test_desktop_request_uses_desktop_only_tools_and_rejects_project_tools(project):
+    tools, _ = runner(project)
+    seen = []
+
+    def generate(messages):
+        seen.append(messages[0]["content"])
+        return '{"tool": "list_files", "args": {"path": "."}}'
+
+    result = run_agent(
+        'Open Notepad and make a Java program that prints Hello World',
+        generate, tools, project, say=lambda s: None,
+    )
+    assert "desktop automation assistant" in seen[0]
+    assert "read_file" not in seen[0]
+    assert "non-desktop tool" in result
