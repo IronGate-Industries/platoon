@@ -36,7 +36,7 @@ github_open_pr {"title": "â€¦", "head": "feature-x", "base": "main", "body": "â€
 github_merge   {"number": 12}                         merge a pull request
 """
 
-MAX_STEPS = 24
+MAX_STEPS = 8
 
 
 def system_prompt(workspace: Path) -> str:
@@ -44,6 +44,9 @@ def system_prompt(workspace: Path) -> str:
         f"You are Platoon, a local computer-use assistant. The project folder is {workspace}.\n"
         "You can operate any visible desktop application, not just a browser. For EVERY request, first internally "
         "assess both whether the request can be handled without computer access and whether a tool would materially help. Do not use tools merely because they are available. "
+        "For questions asking what is visible, open, displayed, or happening on the user's screen, answer from the supplied CURRENT LIVE SCREEN VIEW image. "
+        "For those screen-inspection questions, do not call list_files, read_file, or any project/GitHub tools; the desktop image is the source of truth. "
+        "If no image is supplied, say that screen viewing is unavailable rather than guessing or inspecting project files. "
         "If the request can be answered or completed without interacting with the computer, answer directly with DONE. "
         "If computer interaction is necessary, use the current live screen image when available, then use tools and "
         "verify the result with a fresh screenshot after actions. Coordinates are pixels from the top-left of the image. "
@@ -87,7 +90,7 @@ def run_agent(
     user_content: Any = task
     if initial_image and initial_image.startswith("data:image/"):
         user_content = [
-            {"type": "text", "text": task + "\n\nCURRENT LIVE SCREEN VIEW (use only if relevant):"},
+            {"type": "text", "text": ("SCREEN INSPECTION REQUEST: answer what is visible using this image only. Do not inspect project files.\\n\\n" if re.search(r"\\b(what|describe|see|show|visible|displayed|screen)\\b", task, re.I) else "") + task + "\\n\\nCURRENT LIVE SCREEN VIEW:"},
             {"type": "image_url", "image_url": {"url": initial_image}},
         ]
     messages = [
