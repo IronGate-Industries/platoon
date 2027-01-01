@@ -32,7 +32,7 @@ SYSTEM_PROMPT = "You are Platoon, a careful local coding assistant."
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="platoon", description="Local Qwen coding CLI (in-process).")
+    p = argparse.ArgumentParser(prog="platoon", description="Local Qwen3-VL visual computer-use agent.")
     p.add_argument("--model", type=Path, help="load this .gguf file instead of the saved choice")
     p.add_argument("--ctx", type=int, default=8192, help="context window in tokens")
     p.add_argument(
