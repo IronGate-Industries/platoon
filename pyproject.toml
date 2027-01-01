@@ -12,7 +12,7 @@ requires-python = ">=3.10"
 dependencies = [
     # Embedded llama.cpp bindings. Installed with GPU support via CMAKE_ARGS
     # (see README). No external server is ever started.
-    "llama-cpp-python>=0.3.39",
+    "llama-cpp-python>=0.3.38",
     # Screen control and the escape key. Imported lazily; the rest of Platoon works without them.
     "pyautogui>=0.9",
     "pynput>=1.7",
