@@ -76,6 +76,31 @@ def test_data_dir_honours_override(isolated_home):
     assert catalog.data_dir() == isolated_home
 
 
+def test_runtime_auto_detects_and_loads_matching_vision_projector(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    model_path = tmp_path / "model.gguf"
+    mmproj_path = tmp_path / "mmproj-model.gguf"
+    model_path.write_bytes(b"model")
+    mmproj_path.write_bytes(b"vision")
+    captured = {}
+
+    class FakeLlama:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+    fake_module = types.ModuleType("llama_cpp")
+    fake_module.Llama = FakeLlama
+    monkeypatch.setitem(sys.modules, "llama_cpp", fake_module)
+
+    from platoon.model import ModelConfig, ModelRuntime
+
+    ModelRuntime(ModelConfig(model_path=model_path))
+    assert captured["model_path"] == str(model_path)
+    assert captured["mmproj_path"] == str(mmproj_path)
+
+
 # ---- downloader --------------------------------------------------------------
 
 
