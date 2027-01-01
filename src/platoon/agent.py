@@ -70,7 +70,7 @@ def system_prompt(workspace: Path, *, screen_inspection: bool = False, desktop_t
             f"You are Platoon, a desktop automation assistant. The project folder is {workspace}.\n"
             "The user explicitly asked you to operate a desktop application. Use desktop tools only; never inspect project files or use GitHub tools. "
             "Use only live_view, screen_size, find_window, click, move_mouse, drag, type_text, press_key, hotkey, and scroll. "
-            "Before opening any named app, call find_window with its title. If it returns FOUND_FOCUSED, reuse that window; if NOT_FOUND, open it with Win+R, type its name, and press Enter. If it returns FOUND_NOT_FOCUSED, stop without typing. "
+            "Before opening any named app, call find_window with its title. If it returns FOUND_FOCUSED, reuse that window; if NOT_OPEN, try launching it using Run (3 attempts), Start menu search (3 attempts), PowerShell (3 attempts), then Command Prompt (3 attempts). Do not stop just because one dialog or method is unavailable. If it returns FOUND_NOT_FOCUSED, stop without typing. "
             "The desktop view is continuously refreshed in the background; live_view returns the newest frame. After opening an app, inspect the live frame before typing. To enter code, send the complete code in one type_text call, then inspect a newer frame to verify. "
             "Use one JSON tool call per reply. When verified complete, reply DONE: with a short confirmation.\n"
             "Tools:\n" + DESKTOP_TOOL_HELP
@@ -183,39 +183,122 @@ def run_agent(
                 "No keystrokes were sent; bring Notepad to the foreground and try again."
             )
         if window == "NOT_OPEN":
-            result = tools.call("hotkey", {"keys": ["win", "r"]})
-            if result.startswith(("error:", "denied:")):
-                return f"could not open the Windows Run dialog: {result}"
-            time.sleep(0.5)
-            run_ok, run_evidence = verify_screen(
-                "Is the Windows Run dialog visibly open and focused, ready for a command? "
-                "Answer YES only if the Run dialog is clearly visible."
-            )
-            if not run_ok:
-                return f"I stopped before typing because the Windows Run dialog was not verified: {run_evidence}"
+            launch_failures: list[str] = []
 
-            if stopped():
-                return "stopped by you (Shift+Alt+R)"
-            result = tools.call("type_text", {"text": "notepad"})
-            if result.startswith(("error:", "denied:")):
-                return f"could not enter Notepad in the Run dialog: {result}"
-            typed_ok, typed_evidence = verify_screen(
-                "Does the Windows Run dialog visibly contain the command 'notepad'? "
-                "Answer YES only if that exact command is visible in the Run input."
-            )
-            if not typed_ok:
-                return f"I stopped because I could not verify the Notepad command in Run: {typed_evidence}"
+            def check_notepad() -> bool:
+                if stopped():
+                    return False
+                found = tools.call("find_window", {"title": "Notepad"})
+                return found.startswith("FOUND_FOCUSED:")
 
-            if stopped():
-                return "stopped by you (Shift+Alt+R)"
-            result = tools.call("press_key", {"key": "enter"})
-            if result.startswith(("error:", "denied:")):
-                return f"could not launch Notepad: {result}"
-            time.sleep(1.2)
-            window = tools.call("find_window", {"title": "Notepad"})
-            if not window.startswith("FOUND_FOCUSED:"):
-                return f"Notepad did not open and take focus: {window}"
+            def start_menu_search(term: str) -> bool:
+                """Open Windows Search, confirm it is visible, then search for an app."""
+                result = tools.call("hotkey", {"keys": ["win", "s"]})
+                if result.startswith(("error:", "denied:")):
+                    launch_failures.append(f"Windows Search shortcut: {result}")
+                    return False
+                time.sleep(0.4)
+                visible, evidence = verify_screen(
+                    "Is the Windows Start/Search interface visibly open and ready for typing? "
+                    "Answer YES only if Windows Search is clearly visible."
+                )
+                if not visible:
+                    launch_failures.append(f"Windows Search was not visible: {evidence}")
+                    tools.call("press_key", {"key": "esc"})
+                    return False
+                result = tools.call("type_text", {"text": term})
+                if result.startswith(("error:", "denied:")):
+                    launch_failures.append(f"could not type {term!r} into Windows Search: {result}")
+                    return False
+                tools.call("press_key", {"key": "enter"})
+                time.sleep(1.2)
+                return True
 
+            # Method 1: Windows Run. A missing Run dialog is a failed attempt,
+            # not a reason to abandon the launch task.
+            for attempt in range(1, 4):
+                if stopped():
+                    return "stopped by you (Shift+Alt+R)"
+                result = tools.call("hotkey", {"keys": ["win", "r"]})
+                if result.startswith(("error:", "denied:")):
+                    launch_failures.append(f"Run attempt {attempt}: {result}")
+                    continue
+                time.sleep(0.4)
+                run_visible, evidence = verify_screen(
+                    "Is the Windows Run dialog visibly open and focused, ready for a command? "
+                    "Answer YES only if the Run dialog is clearly visible."
+                )
+                if not run_visible:
+                    launch_failures.append(f"Run attempt {attempt}: dialog not visible ({evidence})")
+                    tools.call("press_key", {"key": "esc"})
+                    continue
+                result = tools.call("type_text", {"text": "notepad"})
+                if result.startswith(("error:", "denied:")):
+                    launch_failures.append(f"Run attempt {attempt}: could not type command ({result})")
+                    continue
+                tools.call("press_key", {"key": "enter"})
+                time.sleep(1.2)
+                if check_notepad():
+                    break
+                launch_failures.append(f"Run attempt {attempt}: Notepad did not appear")
+            else:
+                # Method 2: Start menu / Windows Search.
+                for attempt in range(1, 4):
+                    if stopped():
+                        return "stopped by you (Shift+Alt+R)"
+                    if start_menu_search("notepad") and check_notepad():
+                        break
+                    launch_failures.append(f"Start menu attempt {attempt}: Notepad did not appear")
+                else:
+                    # Methods 3 and 4: launch a shell from Windows Search, then
+                    # issue only the fixed, harmless command that starts Notepad.
+                    shell_methods = (
+                        ("PowerShell", "powershell", "Start-Process notepad"),
+                        ("Command Prompt", "cmd", "start notepad"),
+                    )
+                    launched = False
+                    for shell_title, search_term, command in shell_methods:
+                        for attempt in range(1, 4):
+                            if stopped():
+                                return "stopped by you (Shift+Alt+R)"
+                            if not start_menu_search(search_term):
+                                launch_failures.append(
+                                    f"{shell_title} attempt {attempt}: could not open shell from Search"
+                                )
+                                continue
+                            shell_window = tools.call("find_window", {"title": shell_title})
+                            if not shell_window.startswith("FOUND_FOCUSED:"):
+                                launch_failures.append(
+                                    f"{shell_title} attempt {attempt}: shell not focused ({shell_window})"
+                                )
+                                continue
+                            result = tools.call("type_text", {"text": command})
+                            if result.startswith(("error:", "denied:")):
+                                launch_failures.append(
+                                    f"{shell_title} attempt {attempt}: command entry failed ({result})"
+                                )
+                                continue
+                            tools.call("press_key", {"key": "enter"})
+                            time.sleep(1.2)
+                            if check_notepad():
+                                launched = True
+                                break
+                            launch_failures.append(
+                                f"{shell_title} attempt {attempt}: Notepad did not appear"
+                            )
+                        if launched:
+                            break
+                    if not launched:
+                        details = "; ".join(launch_failures[-12:])
+                        return (
+                            "I tried all four launch methods (Run, Start menu, PowerShell, "
+                            "and Command Prompt), three attempts each, but Notepad did not "
+                            f"open. Last results: {details}"
+                        )
+
+            if not check_notepad():
+                details = "; ".join(launch_failures[-6:])
+                return f"Notepad launch could not be confirmed. {details}"
         app_ok, app_evidence = verify_screen(
             "Is a Notepad editing window visibly open and focused? "
             "Answer YES only if Notepad's text-editing area is visible."
