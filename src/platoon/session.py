@@ -197,7 +197,7 @@ class Session:
                     # Keep a continuously refreshed desktop feed running while
                     # the model reasons; every consumer reads its newest frame.
                     tools.start_live_view()
-                    live_image = tools.screenshot()
+                    live_image = tools.live_view()
                 except Exception as exc:
                     self.io.say(f"Live screen view unavailable: {exc}")
 
