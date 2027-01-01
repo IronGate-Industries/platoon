@@ -21,6 +21,11 @@ write_file     {"path": "src/app.py", "content": "…"}   create or overwrite a 
 list_files     {"path": "."}                          list a folder in the project
 run_command    {"command": "pytest -q"}               run a shell command in the project folder
 open_url       {"url": "https://example.com"}         open a web page in the browser
+screen_size    {}                                   the screen size, for example 1920x1080
+click         {"x": 500, "y": 300, "button": "left"}
+type_text     {"text": "hello"}                    type text where the cursor is
+press_key     {"key": "enter"}                    one of: enter, tab, esc, backspace, delete, space, arrows, home, end, pageup, pagedown
+scroll        {"amount": -5}                       negative scrolls down
 github_issues  {}                                     list open issues in this repository
 github_read_file {"path": "README.md"}                read a file from the repository on GitHub
 github_push    {"branch": "feature-x"}                push a branch to GitHub
@@ -66,12 +71,15 @@ def run_agent(
     workspace: Path,
     say: Callable[[str], None],
     max_steps: int = MAX_STEPS,
+    should_stop: Callable[[], bool] | None = None,
 ) -> str:
     messages = [
         {"role": "system", "content": system_prompt(workspace)},
         {"role": "user", "content": task},
     ]
     for step in range(1, max_steps + 1):
+        if should_stop and should_stop():
+            return "stopped by you (Shift+Alt+R)"
         reply = generate(messages)
         messages.append({"role": "assistant", "content": reply})
         kind = parse_reply(reply)

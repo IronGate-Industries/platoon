@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from platoon import github
+from platoon.control import Control
 from platoon.permissions import Denied, Permissions, Request, Tier
 from platoon.platform_utils import resolve_in_workspace, shell_argv
 from platoon.rules import Rules
@@ -35,16 +36,22 @@ def _clip(text: str) -> str:
 
 
 class ToolRunner:
-    def __init__(self, workspace: Path, permissions: Permissions, rules: Rules) -> None:
+    def __init__(self, workspace: Path, permissions: Permissions, rules: Rules, control: Control | None = None) -> None:
         self.workspace = workspace.resolve()
         self.perm = permissions
         self.rules = rules
+        self.control = control
         self._table: dict[str, Callable[..., str]] = {
             "read_file": self.read_file,
             "write_file": self.write_file,
             "list_files": self.list_files,
             "run_command": self.run_command,
             "open_url": self.open_url,
+            "screen_size": self.screen_size,
+            "click": self.click,
+            "type_text": self.type_text,
+            "press_key": self.press_key,
+            "scroll": self.scroll,
             "github_issues": self.github_issues,
             "github_read_file": self.github_read_file,
             "github_push": self.github_push,
@@ -121,6 +128,63 @@ class ToolRunner:
         self.perm.require(Request("open_url", Tier.SYSTEM, url))
         webbrowser.open(url)
         return f"opened {url}"
+
+    # ---- screen, mouse and keyboard -----------------------------------
+
+    _ALLOWED_KEYS = {"enter", "tab", "esc", "backspace", "delete", "space", "up", "down", "left", "right",
+                     "home", "end", "pageup", "pagedown"}
+
+    def _screen_gate(self, action: str, detail: str) -> None:
+        if self.control is None:
+            raise ToolError("screen control is not available in this session")
+        self.perm.require(Request(action, Tier.SCREEN, detail))
+        if not self.control.may_act():
+            raise ToolError(
+                "you have control right now. Platoon resumes after 15 seconds without mouse movement"
+            )
+
+    @staticmethod
+    def _pyautogui():
+        try:
+            import pyautogui
+        except ImportError as exc:
+            raise ToolError('screen control needs pyautogui: pip install -e ".[gui]"') from exc
+        pyautogui.FAILSAFE = True  # moving the mouse into a screen corner stops the automation
+        return pyautogui
+
+    def screen_size(self) -> str:
+        self._screen_gate("screen_size", "read the screen size")
+        width, height = self._pyautogui().size()
+        return f"{width}x{height}"
+
+    def click(self, x: int, y: int, button: str = "left") -> str:
+        if button not in ("left", "right", "middle"):
+            raise ToolError("button must be left, right or middle")
+        self._screen_gate("screen_click", f"click at {x},{y} with the {button} button")
+        with self.control.ai_action():
+            self._pyautogui().click(int(x), int(y), button=button)
+        return f"clicked at {x},{y}"
+
+    def type_text(self, text: str) -> str:
+        self._screen_gate("screen_type", f"type {len(text)} characters")
+        with self.control.ai_action():
+            self._pyautogui().write(text, interval=0.02)
+        return f"typed {len(text)} characters"
+
+    def press_key(self, key: str) -> str:
+        key = key.lower()
+        if key not in self._ALLOWED_KEYS:
+            raise ToolError(f"key {key!r} is not allowed. Allowed keys: {', '.join(sorted(self._ALLOWED_KEYS))}")
+        self._screen_gate("screen_key", f"press {key}")
+        with self.control.ai_action():
+            self._pyautogui().press(key)
+        return f"pressed {key}"
+
+    def scroll(self, amount: int) -> str:
+        self._screen_gate("screen_scroll", f"scroll {amount}")
+        with self.control.ai_action():
+            self._pyautogui().scroll(int(amount))
+        return f"scrolled {amount}"
 
     # ---- GitHub --------------------------------------------------------
 
