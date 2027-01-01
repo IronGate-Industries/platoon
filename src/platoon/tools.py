@@ -374,12 +374,78 @@ class ToolRunner:
                 mouse.release(selected)
         return f"dragged from screen position {x},{y} to {to_x},{to_y}"
 
+    @staticmethod
+    def _set_windows_clipboard_text(text: str) -> None:
+        """Put Unicode text on the Windows clipboard for reliable paste-based typing."""
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        user32.OpenClipboard.argtypes = [wintypes.HWND]
+        user32.OpenClipboard.restype = wintypes.BOOL
+        user32.EmptyClipboard.restype = wintypes.BOOL
+        user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+        user32.SetClipboardData.restype = wintypes.HANDLE
+        user32.CloseClipboard.restype = wintypes.BOOL
+        kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+        kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
+        kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+        kernel32.GlobalLock.restype = wintypes.LPVOID
+        kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+        kernel32.GlobalUnlock.restype = wintypes.BOOL
+        kernel32.GlobalFree.argtypes = [wintypes.HGLOBAL]
+        kernel32.GlobalFree.restype = wintypes.HGLOBAL
+
+        payload = text.encode("utf-16-le") + b"\\x00\\x00"
+        handle = kernel32.GlobalAlloc(0x0002, len(payload))  # GMEM_MOVEABLE
+        if not handle:
+            raise ToolError(f"could not allocate Windows clipboard memory: {ctypes.get_last_error()}")
+        pointer = kernel32.GlobalLock(handle)
+        if not pointer:
+            kernel32.GlobalFree(handle)
+            raise ToolError(f"could not lock Windows clipboard memory: {ctypes.get_last_error()}")
+        ctypes.memmove(pointer, payload, len(payload))
+        kernel32.GlobalUnlock(handle)
+
+        opened = False
+        try:
+            for _ in range(20):
+                if user32.OpenClipboard(None):
+                    opened = True
+                    break
+                time.sleep(0.05)
+            if not opened:
+                raise ToolError(f"could not open the Windows clipboard: {ctypes.get_last_error()}")
+            if not user32.EmptyClipboard():
+                raise ToolError(f"could not clear the Windows clipboard: {ctypes.get_last_error()}")
+            if not user32.SetClipboardData(13, handle):  # CF_UNICODETEXT
+                raise ToolError(f"could not set Windows clipboard text: {ctypes.get_last_error()}")
+            handle = None  # Windows owns the HGLOBAL after SetClipboardData succeeds.
+        finally:
+            if opened:
+                user32.CloseClipboard()
+            if handle:
+                kernel32.GlobalFree(handle)
+
     def type_text(self, text: str) -> str:
-        self._screen_gate("screen_type", f"type {len(text)} characters")
-        _, keyboard, _, _ = self._input_controllers()
+        self._screen_gate("screen_type", f"paste {len(text)} characters")
+        _, keyboard, _, special = self._input_controllers()
         with self.control.ai_action():
-            keyboard.type(text)
-        return f"typed {len(text)} characters"
+            if __import__("os").name == "nt":
+                # pynput's character-by-character typing can drop/reorder
+                # keystrokes on Windows, especially for multiline source code.
+                # Clipboard paste preserves the exact Unicode text and newlines.
+                self._set_windows_clipboard_text(text)
+                keyboard.press(special.ctrl)
+                try:
+                    keyboard.press("v")
+                    keyboard.release("v")
+                finally:
+                    keyboard.release(special.ctrl)
+            else:
+                keyboard.type(text)
+        return f"pasted {len(text)} characters"
 
     def press_key(self, key: str) -> str:
         key = key.lower()
