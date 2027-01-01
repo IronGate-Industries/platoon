@@ -1,11 +1,13 @@
 # Platoon
 
-Platoon is an open-source (GPL-3.0-or-later) AI coding CLI that runs local
-Qwen models **inside its own process**. It starts no Ollama, no `llama-server`,
-and calls no external API. It has zero telemetry.
+Platoon is an open-source (GPL-3.0-or-later) local computer-use agent. It runs
+Qwen3-VL vision-language GGUF weights locally through llama-cpp-python, with no
+remote inference API and no telemetry. It can inspect screenshots and use the
+mouse and keyboard in desktop applications such as Chrome and IntelliJ.
 
-> Status: Stage 1. Model download and switching, token streaming, and the
-> Planner message-bus loop. Tool-using subagents arrive in Stage 2.
+> Vision support: Qwen3-VL 8B Instruct (Q4_K_M) plus its matching Q8_0
+> vision projector. Screen actions are permission-gated and can be interrupted
+> by moving the mouse or pressing Shift+Alt+R.
 
 ## Windows: download `platoon.exe`
 
@@ -18,16 +20,11 @@ to the main branches. Download it from the run's **Artifacts** section.
 platoon.exe            # or: platoon --model C:\path\to\qwen.gguf
 ```
 
-On the first run there is no model yet. Type:
+On the first run, choose the vision model:
 
 ```
 platoon> switch qwen
-Which one?
-  1. Qwen2.5-Coder 1.5B (Q4_K_M)  (~1.1 GB)
-  2. Qwen2.5-Coder 3B (Q4_K_M)  (~2.1 GB)
-  ...
-Type a number, or q to cancel: 2
-Qwen2.5-Coder 3B (Q4_K_M) (~2.1 GB) hasn't been downloaded. Download it now? [y/N]: y
+  1. Qwen3-VL 8B Instruct (Q4_K_M + Q8_0 vision) (~5.8 GB)
 ```
 
 After it downloads, the model loads and is selected automatically. Your choice
@@ -39,7 +36,7 @@ is saved, so the next start uses it again.
 | --- | --- |
 | `switch` | Show the active model |
 | `switch qwen` | Numbered list of Qwen models; type a number to pick one |
-| `switch <id>` | Pick a model directly, for example `switch qwen3-8b` |
+| `switch <id>` | Pick a model directly, for example `switch qwen3-vl-8b` |
 | `github login` | Connect to GitHub: `s` signs in through your browser, `t` pastes a personal access token |
 | `github client <id>` | Save the GitHub OAuth App client ID that browser sign-in needs (public, not a secret) |
 | `github status` / `github logout` | Show the connection, or remove the saved token |
@@ -59,7 +56,7 @@ be resumed: run the same `switch` command again.
 
 ## Run from source
 
-Platoon needs `llama-cpp-python`. Build it with GPU support for your hardware:
+Platoon needs `llama-cpp-python>=0.3.39` for multimodal GGUF/MTMD support. Build it with GPU support for your hardware:
 
 ```bash
 # NVIDIA (CUDA)
@@ -90,10 +87,9 @@ The tests need no model, no GPU and no network.
 
 ## Model licences
 
-Each model is under its own licence. Read it before you use the model for
-anything beyond testing. For example, the Qwen2.5-Coder 3B model is listed
-under the Qwen research licence, not Apache 2.0, so check its terms before
-commercial use.
+The Qwen3-VL 8B Instruct GGUF is published under Apache-2.0. The Platoon
+application itself remains GPL-3.0-or-later. Review the upstream model card and
+licence before redistributing model weights.
 
 ## License
 
