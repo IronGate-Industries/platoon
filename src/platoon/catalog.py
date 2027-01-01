@@ -52,6 +52,24 @@ class ModelSpec:
 # Qwen3-VL is Apache-2.0 and supports visual GUI-agent tasks.
 CATALOG: tuple[ModelSpec, ...] = (
     ModelSpec(
+        id="qwen3-vl-2b",
+        label="Qwen3-VL 2B Instruct (Q4_K_M + Q8_0 vision)",
+        repo="Qwen/Qwen3-VL-2B-Instruct-GGUF",
+        files=(
+            ModelFile("Qwen3VL-2B-Instruct-Q4_K_M.gguf", 1_110_000_000),
+            ModelFile("mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf", 445_000_000),
+        ),
+    ),
+    ModelSpec(
+        id="qwen3-vl-4b",
+        label="Qwen3-VL 4B Instruct (Q4_K_M + Q8_0 vision)",
+        repo="Qwen/Qwen3-VL-4B-Instruct-GGUF",
+        files=(
+            ModelFile("Qwen3VL-4B-Instruct-Q4_K_M.gguf", 2_500_000_000),
+            ModelFile("mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf", 454_000_000),
+        ),
+    ),
+    ModelSpec(
         id="qwen3-vl-8b",
         label="Qwen3-VL 8B Instruct (Q4_K_M + Q8_0 vision)",
         repo="Qwen/Qwen3-VL-8B-Instruct-GGUF",
