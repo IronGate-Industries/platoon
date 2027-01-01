@@ -49,6 +49,7 @@ class ToolRunner:
         self._live_thread = None
         self._live_lock = threading.Lock()
         self._live_frame = None
+        self._live_seq = 0
         self._table: dict[str, Callable[..., str]] = {
             "read_file": self.read_file,
             "write_file": self.write_file,
@@ -194,6 +195,7 @@ class ToolRunner:
                     frame = self._capture_frame()
                     with self._live_lock:
                         self._live_frame = frame
+                        self._live_seq += 1
                 except Exception:
                     pass
                 self._live_stop.wait(interval)
@@ -229,13 +231,20 @@ class ToolRunner:
         self._screen_gate("screen_screenshot", "view the current desktop")
         self.start_live_view()
         with self._live_lock:
-            frame = self._live_frame
-        if frame:
-            return frame
+            previous_seq = self._live_seq
+        # Wait for the next sampled frame so callers never verify an old
+        # pre-action image. The background feed itself continues at 2 FPS.
+        deadline = time.monotonic() + 1.25
+        while time.monotonic() < deadline:
+            with self._live_lock:
+                if self._live_frame and self._live_seq > previous_seq:
+                    return self._live_frame
+            time.sleep(0.02)
         try:
             frame = self._capture_frame()
             with self._live_lock:
                 self._live_frame = frame
+                self._live_seq += 1
             return frame
         except Exception as exc:
             raise ToolError(f"could not capture the live screen: {exc}") from exc
