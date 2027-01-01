@@ -43,6 +43,7 @@ class ToolRunner:
         self.perm = permissions
         self.rules = rules
         self.control = control
+        self._screenshot_scale = (1.0, 1.0)
         self._table: dict[str, Callable[..., str]] = {
             "read_file": self.read_file,
             "write_file": self.write_file,
@@ -54,6 +55,7 @@ class ToolRunner:
             "click": self.click,
             "type_text": self.type_text,
             "press_key": self.press_key,
+            "hotkey": self.hotkey,
             "scroll": self.scroll,
             "github_issues": self.github_issues,
             "github_read_file": self.github_read_file,
@@ -161,7 +163,9 @@ class ToolRunner:
         """Capture the desktop as a compact data URI for the vision model."""
         self._screen_gate("screen_screenshot", "capture the current desktop")
         shot = self._pyautogui().screenshot()
+        original_width, original_height = shot.size
         shot.thumbnail((1600, 1200))
+        self._screenshot_scale = (original_width / shot.width, original_height / shot.height)
         buffer = BytesIO()
         shot.save(buffer, format="JPEG", quality=78, optimize=True)
         encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
@@ -176,9 +180,11 @@ class ToolRunner:
         if button not in ("left", "right", "middle"):
             raise ToolError("button must be left, right or middle")
         self._screen_gate("screen_click", f"click at {x},{y} with the {button} button")
+        scale_x, scale_y = self._screenshot_scale
+        desktop_x, desktop_y = round(int(x) * scale_x), round(int(y) * scale_y)
         with self.control.ai_action():
-            self._pyautogui().click(int(x), int(y), button=button)
-        return f"clicked at {x},{y}"
+            self._pyautogui().click(desktop_x, desktop_y, button=button)
+        return f"clicked at screenshot position {x},{y} (desktop position {desktop_x},{desktop_y})"
 
     def type_text(self, text: str) -> str:
         self._screen_gate("screen_type", f"type {len(text)} characters")
@@ -194,6 +200,20 @@ class ToolRunner:
         with self.control.ai_action():
             self._pyautogui().press(key)
         return f"pressed {key}"
+
+    def hotkey(self, keys: list[str]) -> str:
+        """Press a keyboard shortcut such as Ctrl+T or Alt+Tab."""
+        if not isinstance(keys, list) or not 2 <= len(keys) <= 4:
+            raise ToolError("keys must be a list containing 2 to 4 keys")
+        normalized = [str(key).lower() for key in keys]
+        allowed = {"ctrl", "alt", "shift", "win", "tab", "enter", "esc", "space",
+                   "backspace", "delete", "up", "down", "left", "right"}
+        if any(key not in allowed and not (len(key) == 1 and key.isalnum()) for key in normalized):
+            raise ToolError("hotkey contains an unsupported key")
+        self._screen_gate("screen_hotkey", "+".join(normalized))
+        with self.control.ai_action():
+            self._pyautogui().hotkey(*normalized)
+        return f"pressed {'+'.join(normalized)}"
 
     def scroll(self, amount: int) -> str:
         self._screen_gate("screen_scroll", f"scroll {amount}")
