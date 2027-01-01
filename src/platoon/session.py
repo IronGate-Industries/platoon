@@ -82,6 +82,12 @@ class Session:
             self.runtime = self._loader(path)
         self._announce_vision_status()
 
+    def _announce_vision_status(self) -> None:
+        if getattr(self.runtime, "vision_enabled", False):
+            self.io.say("Vision: enabled (MTMD projector loaded).")
+        else:
+            self.io.say("Vision: unavailable (no matching mmproj projector found).")
+
     def restore_last_model(self) -> None:
         """Load the model chosen last time, if it is still installed."""
         spec = find_spec(str(load_config().get("active_model", "")))
@@ -390,3 +396,4 @@ class Session:
         self.active = spec
         save_config({"active_model": spec.id})
         self.io.say(f"Now using {spec.label}.")
+        self._announce_vision_status()
