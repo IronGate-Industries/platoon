@@ -131,12 +131,22 @@ def _runner(project, control, decision=Decision.ALLOW_ONCE):
     return ToolRunner(project, perms, load_rules(), control=control), seen
 
 
-def test_screen_tools_refuse_when_user_has_control(tmp_path):
+def test_screen_tools_refuse_when_user_has_control(tmp_path, monkeypatch):
     control, _ = make_control()
     control.enable_ai()
     control.user_moved()
+    # This test verifies the denied handoff path without waiting 15 real seconds.
+    monkeypatch.setattr(control, "wait_for_ai", lambda: False)
     tools, _ = _runner(tmp_path, control)
-    assert "you have control right now" in tools.call("click", {"x": 1, "y": 2})
+    assert "could not obtain desktop control" in tools.call("click", {"x": 1, "y": 2})
+
+
+def test_wait_for_ai_returns_after_real_idle_period():
+    control = Control(idle_seconds=0.15)
+    control.enable_ai()
+    control.user_moved()
+    assert control.wait_for_ai(timeout=1.0)
+    assert control.may_act()
 
 
 def test_screen_tools_need_a_control_object(tmp_path):
