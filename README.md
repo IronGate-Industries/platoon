@@ -14,6 +14,12 @@ mouse and keyboard in desktop applications such as Chrome and IntelliJ.
 The GitHub Actions workflow `windows-exe` builds `platoon.exe` on every push
 to the main branches. Download it from the run's **Artifacts** section.
 
+The Windows executable bundles a CPU runtime built with an explicit AVX2
+target and AVX-512 disabled. This avoids relying on the instruction set of the
+CI runner or an arbitrary prebuilt wheel. The target requires an AVX2-capable
+CPU; Intel Core 4th generation or newer is a reasonable baseline, including
+the i5-8265U.
+
 ## Start it
 
 ```powershell
@@ -48,7 +54,7 @@ is saved, so the next start uses it again.
 | `team <n> "<task>"` | Ask the Planner to split a task across `n` agents |
 | `quit` | Exit |
 
-A leading `/` or `\` is optional, so `/switch qwen` works too.
+A leading `/`, `\` or `-` is optional, so `/switch qwen` and `-switch qwen` work too.
 
 For desktop tasks, Platoon captures the current screen, reasons over the screenshot, and can use mouse clicks, keyboard input, shortcuts, and scrolling. It re-checks the screen after actions. Move the mouse to take control; Shift+Alt+R is the emergency stop. Screen actions still pass through Platoon's permission system.
 
@@ -60,21 +66,24 @@ be resumed: run the same `switch` command again.
 
 ## Run from source
 
-On Windows, install the official prebuilt CPU wheel so pip does not compile
-llama.cpp locally:
+The Windows native runtime is compiled with an explicit AVX2 target so it
+doesn't inherit AVX-512 or other instruction sets from the build machine.
+This requires a working C++ build toolchain and CMake on Windows:
 
 ```powershell
-python -m pip install --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu --only-binary=llama-cpp-python -e ".[dev]"
+$env:CMAKE_ARGS = "-DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON -DGGML_AVX512=OFF"
+python -m pip install --no-binary=llama-cpp-python --no-cache-dir "llama-cpp-python>=0.3.38"
+python -m pip install -e ".[dev]"
 ```
 
-The `--only-binary=llama-cpp-python` option makes installation fail clearly
-if a compatible wheel is unavailable instead of silently falling back to a
-slow source build. The Windows executable workflow uses the same wheel index.
+The executable build script applies the same settings automatically:
+`.\packaging\windows\build_exe.ps1`. End users do not need the compiler;
+download the packaged `platoon.exe` from the Actions artifact.
 
 Useful flags: `--ctx 8192`, `--gpu-layers -1` (all layers on GPU; `0` forces
 CPU), `--threads N`, `--workspace DIR`.
 
-The Windows `.exe` already includes the screen-control parts, so nothing else needs installing. To build the `.exe` yourself on Windows: `.\packaging\windows\build_exe.ps1`.
+The Windows `.exe` already includes the screen-control parts, so nothing else needs installing.
 
 ## Tests
 
