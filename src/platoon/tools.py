@@ -178,16 +178,22 @@ class ToolRunner:
         self._screen_gate("screen_screenshot", "view the current desktop")
         try:
             import mss
-            import mss.tools
+            from PIL import Image
+            from io import BytesIO
             with mss.mss() as capture:
                 monitor = capture.monitors[1]
                 shot = capture.grab(monitor)
                 self._screen_origin = (monitor["left"], monitor["top"])
-                self._screenshot_scale = (1.0, 1.0)
-                encoded = base64.b64encode(mss.tools.to_png(shot.rgb, shot.size)).decode("ascii")
+                image = Image.frombytes("RGB", shot.size, shot.rgb)
+                original_width, original_height = image.size
+                image.thumbnail((768, 432), Image.Resampling.LANCZOS)
+                self._screenshot_scale = (original_width / image.width, original_height / image.height)
+                buffer = BytesIO()
+                image.save(buffer, format="JPEG", quality=65, optimize=True)
+                encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
         except Exception as exc:
             raise ToolError(f"could not capture the live screen: {exc}") from exc
-        return f"data:image/png;base64,{encoded}"
+        return f"data:image/jpeg;base64,{encoded}"
 
     def screen_size(self) -> str:
         self._screen_gate("screen_size", "read the screen dimensions")
