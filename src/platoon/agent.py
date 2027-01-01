@@ -133,12 +133,12 @@ def run_agent(
     # waste the entire step budget planning individual keystrokes. ToolRunner
     # still enforces screen permissions and user-control handoff for every action.
     hello_java = desktop_task and bool(
-        re.search(r"\\bnotepad\\b", task, re.I)
-        and re.search(r"\\bjava\\b", task, re.I)
-        and re.search(r"hello\\s*world", task, re.I)
+        re.search(r"\bnotepad\b", task, re.I)
+        and re.search(r"\bjava\b", task, re.I)
+        and re.search(r"hello\s*world", task, re.I)
     )
     if hello_java:
-        source = 'public class Main {\\n    public static void main(String[] args) {\\n        System.out.println("Hello World");\\n    }\\n}\\n'
+        source = 'public class Main {\n    public static void main(String[] args) {\n        System.out.println("Hello World");\n    }\n}\n'
         actions = [
             ("hotkey", {"keys": ["win", "r"]}),
             ("type_text", {"text": "notepad"}),
