@@ -47,8 +47,15 @@ class Control:
         with self._lock:
             self.ai_enabled = True
             self.stop_requested = False
-            self.owner = Owner.AI
+            self.owner = Owner.USER
             self._last_user_move = self._clock()
+
+    def request_control(self) -> None:
+        """Take control only after the agent has decided a desktop action is needed."""
+        with self._lock:
+            if self.ai_enabled and not self.stop_requested:
+                self.owner = Owner.AI
+                self._last_user_move = self._clock()
 
     def disable_ai(self) -> None:
         with self._lock:
