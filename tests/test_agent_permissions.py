@@ -356,18 +356,27 @@ def test_notepad_java_request_uses_short_desktop_sequence(project):
     tools = FakeTools()
     seen = []
 
+    replies = iter([
+        "DONE: YES - the Windows Run dialog is open.",
+        "DONE: YES - the Run input contains notepad.",
+        "DONE: YES - a Notepad editing window is visible.",
+        "DONE: The Java Hello World program is visible in Notepad.",
+    ])
+
     def generate(messages):
         seen.append(messages)
-        return "DONE: The Java Hello World program is visible in Notepad."
+        return next(replies)
 
     result = run_agent(
         'Open Notepad and make a program written in java that prints "Hello World"',
         generate, tools, project, say=lambda s: None,
     )
     assert [name for name, _ in tools.calls] == [
-        "hotkey", "type_text", "press_key", "type_text", "screenshot"
+        "hotkey", "screenshot", "type_text", "screenshot",
+        "press_key", "screenshot", "type_text", "screenshot",
     ]
     assert tools.calls[0][1] == {"keys": ["win", "r"]}
-    assert "System.out.println" in tools.calls[3][1]["text"]
+    assert tools.calls[2][1] == {"text": "notepad"}
+    assert "System.out.println" in tools.calls[6][1]["text"]
     assert result == "The Java Hello World program is visible in Notepad."
     assert seen[0][-1]["content"][1]["type"] == "image_url"
