@@ -139,18 +139,74 @@ def run_agent(
     )
     if hello_java:
         source = 'public class Main {\n    public static void main(String[] args) {\n        System.out.println("Hello World");\n    }\n}\n'
-        actions = [
-            ("hotkey", {"keys": ["win", "r"]}),
-            ("type_text", {"text": "notepad"}),
-            ("press_key", {"key": "enter"}),
-        ]
-        for name, args in actions:
-            if should_stop and should_stop():
-                return "stopped by you (Shift+Alt+R)"
-            result = tools.call(name, args)
-            if result.startswith(("error:", "denied:")):
-                return f"could not open Notepad: {result}"
+        def stopped() -> bool:
+            return bool(should_stop and should_stop())
+
+        def capture() -> str:
+            if stopped():
+                return ""
+            return tools.call("screenshot", {})
+
+        def verify_screen(question: str) -> tuple[bool, str]:
+            frame = capture()
+            if not frame.startswith("data:image/"):
+                return False, frame or "stopped by you"
+            check = parse_reply(generate([
+                {"role": "system", "content": (
+                    "You are verifying a Windows desktop screenshot. Answer only in this format: "
+                    "DONE: YES - <brief visible evidence> or DONE: NO - <what is actually visible>. "
+                    "Never request tools or suggest actions."
+                )},
+                {"role": "user", "content": [
+                    {"type": "text", "text": question},
+                    {"type": "image_url", "image_url": {"url": frame}},
+                ]},
+            ]))
+            if check[0] != "done":
+                return False, "the screenshot could not be verified"
+            answer = check[1].strip()
+            return answer.upper().startswith("YES"), answer
+
+        if stopped():
+            return "stopped by you (Shift+Alt+R)"
+        result = tools.call("hotkey", {"keys": ["win", "r"]})
+        if result.startswith(("error:", "denied:")):
+            return f"could not open the Windows Run dialog: {result}"
+        time.sleep(0.5)
+        run_ok, run_evidence = verify_screen(
+            "Is the Windows Run dialog visibly open and focused, ready for a command? "
+            "Answer YES only if the Run dialog is clearly visible."
+        )
+        if not run_ok:
+            return f"I stopped before typing because the Windows Run dialog was not verified: {run_evidence}"
+
+        if stopped():
+            return "stopped by you (Shift+Alt+R)"
+        result = tools.call("type_text", {"text": "notepad"})
+        if result.startswith(("error:", "denied:")):
+            return f"could not enter Notepad in the Run dialog: {result}"
+        typed_ok, typed_evidence = verify_screen(
+            "Does the Windows Run dialog visibly contain the command 'notepad'? "
+            "Answer YES only if that exact command is visible in the Run input."
+        )
+        if not typed_ok:
+            return f"I stopped because I could not verify the Notepad command in Run: {typed_evidence}"
+
+        if stopped():
+            return "stopped by you (Shift+Alt+R)"
+        result = tools.call("press_key", {"key": "enter"})
+        if result.startswith(("error:", "denied:")):
+            return f"could not launch Notepad: {result}"
         time.sleep(1.2)
+        app_ok, app_evidence = verify_screen(
+            "Is a Notepad editing window visibly open and focused? "
+            "Answer YES only if Notepad's text-editing area is visible."
+        )
+        if not app_ok:
+            return f"I stopped before entering code because Notepad was not verified: {app_evidence}"
+
+        if stopped():
+            return "stopped by you (Shift+Alt+R)"
         result = tools.call("type_text", {"text": source})
         if result.startswith(("error:", "denied:")):
             return f"Notepad opened, but I could not enter the Java program: {result}"
