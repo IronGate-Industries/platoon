@@ -90,9 +90,10 @@ def run_agent(
     user_content: Any = task
     if initial_image and initial_image.startswith("data:image/"):
         user_content = [
-            {"type": "text", "text": ("SCREEN INSPECTION REQUEST: answer what is visible using this image only. Do not inspect project files.\\n\\n" if re.search(r"\\b(what|describe|see|show|visible|displayed|screen)\\b", task, re.I) else "") + task + "\\n\\nCURRENT LIVE SCREEN VIEW:"},
+            {"type": "text", "text": ("SCREEN INSPECTION REQUEST: answer what is visible using this image only. Do not inspect project files.\n\n" if re.search(r"\b(what|describe|see|show|visible|displayed|screen)\b", task, re.I) else "") + task + "\n\nCURRENT LIVE SCREEN VIEW:"},
             {"type": "image_url", "image_url": {"url": initial_image}},
         ]
+    screen_inspection = bool(initial_image and re.search(r"\b(what|describe|see|show|visible|displayed|screen)\b", task, re.I))
     messages = [
         {"role": "system", "content": system_prompt(workspace)},
         {"role": "user", "content": user_content},
@@ -113,6 +114,8 @@ def run_agent(
             })
             continue
         _, name, args = kind
+        if screen_inspection and name in {"read_file", "write_file", "list_files", "run_command", "github_issues", "github_read_file", "github_push", "github_open_pr", "github_merge"}:
+            return "I could not interpret the live screen image, so I stopped rather than inspect unrelated project files. Check that the selected Qwen3-VL model has its matching mmproj vision projector installed."
         say(f"  [{step}] {name} {json.dumps(args, ensure_ascii=False)[:120]}")
         result = tools.call(name, args)
         if name in {"click", "type_text", "press_key", "hotkey", "scroll"}:
