@@ -60,20 +60,16 @@ be resumed: run the same `switch` command again.
 
 ## Run from source
 
-Platoon needs `llama-cpp-python>=0.3.39` for multimodal GGUF/MTMD support. Build it with GPU support for your hardware:
-
-```bash
-# NVIDIA (CUDA)
-CMAKE_ARGS="-DGGML_CUDA=on" pip install -e .
-# Apple Silicon (Metal) or CPU-only builds: plain install
-pip install -e .
-```
-
-On Windows PowerShell:
+On Windows, install the official prebuilt CPU wheel so pip does not compile
+llama.cpp locally:
 
 ```powershell
-$env:CMAKE_ARGS = "-DGGML_CUDA=on"; pip install -e .
+python -m pip install --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu --only-binary=llama-cpp-python -e ".[dev]"
 ```
+
+The `--only-binary=llama-cpp-python` option makes installation fail clearly
+if a compatible wheel is unavailable instead of silently falling back to a
+slow source build. The Windows executable workflow uses the same wheel index.
 
 Useful flags: `--ctx 8192`, `--gpu-layers -1` (all layers on GPU; `0` forces
 CPU), `--threads N`, `--workspace DIR`.
