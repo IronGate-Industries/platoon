@@ -234,7 +234,7 @@ def test_poll_reports_denied_and_expired():
 
 def test_client_id_from_env_and_config(monkeypatch):
     monkeypatch.delenv("SPLATOON_GITHUB_CLIENT_ID", raising=False)
-    assert github.client_id() is None
+    assert github.client_id() == github.DEFAULT_CLIENT_ID
     github.set_client_id("Iv1.abc")
     assert github.client_id() == "Iv1.abc"
     monkeypatch.setenv("SPLATOON_GITHUB_CLIENT_ID", "Iv1.env")
@@ -243,6 +243,7 @@ def test_client_id_from_env_and_config(monkeypatch):
 
 def test_browser_login_without_client_id_explains_setup(monkeypatch):
     monkeypatch.delenv("SPLATOON_GITHUB_CLIENT_ID", raising=False)
+    monkeypatch.setattr(github, "DEFAULT_CLIENT_ID", "")
     session, out = make_session(answers=["s"])
     session.github_command(["login"])
     assert "needs a GitHub OAuth App client ID" in out.text

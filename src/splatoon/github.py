@@ -31,6 +31,8 @@ DEVICE_CODE_URL = "https://github.com/login/device/code"
 TOKEN_URL = "https://github.com/login/oauth/access_token"
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 CLIENT_ID_ENV = "SPLATOON_GITHUB_CLIENT_ID"
+# Public OAuth App client ID for browser sign-in (Device Flow enabled). Not a secret.
+DEFAULT_CLIENT_ID = "Ov23li5wjN3wy193IFFa"
 SCOPE = "repo"
 KEYRING_SERVICE = "splatoon"
 KEYRING_ACCOUNT = "github"
@@ -48,7 +50,10 @@ def token_file():
 
 
 def client_id() -> str | None:
-    return os.environ.get(CLIENT_ID_ENV) or load_config().get("github_client_id") or None
+    """Environment, then the saved setting, then the built-in OAuth App ID."""
+    return (os.environ.get(CLIENT_ID_ENV)
+            or load_config().get("github_client_id")
+            or DEFAULT_CLIENT_ID or None)
 
 
 def set_client_id(value: str) -> None:
