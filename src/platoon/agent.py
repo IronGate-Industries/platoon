@@ -39,6 +39,18 @@ github_merge   {"number": 12}                         merge a pull request
 """
 
 MAX_STEPS = 8
+DESKTOP_TOOLS = {"screenshot", "screen_size", "click", "move_mouse", "drag", "type_text", "press_key", "hotkey", "scroll"}
+DESKTOP_TOOL_HELP = """\
+screenshot     {}                                      capture the current desktop
+screen_size    {}                                      read desktop dimensions
+click          {"x": 500, "y": 300, "button": "left"}   click at image coordinates
+move_mouse     {"x": 500, "y": 300}                    move the real pointer
+drag           {"x": 300, "y": 200, "to_x": 600, "to_y": 400}
+type_text      {"text": "hello"}                       type at the focused control
+press_key      {"key": "enter"}                        press one key
+hotkey         {"keys": ["win", "r"]}                  press a shortcut
+scroll         {"amount": -5}                          scroll down
+"""
 
 
 def system_prompt(workspace: Path, *, screen_inspection: bool = False, desktop_task: bool = False) -> str:
@@ -59,7 +71,7 @@ def system_prompt(workspace: Path, *, screen_inspection: bool = False, desktop_t
             "To open a Windows app, use hotkey with [\"win\", \"r\"], then type_text with its name, then press_key enter. "
             "Take a screenshot after opening it. To enter code, send the complete code in one type_text call, then screenshot to verify. "
             "Use one JSON tool call per reply. When verified complete, reply DONE: with a short confirmation.\n"
-            "Tools:\n" + TOOL_HELP
+            "Tools:\n" + DESKTOP_TOOL_HELP
         )
     return (
         f"You are Platoon, a local computer-use assistant. The project folder is {workspace}.\n"
@@ -153,6 +165,8 @@ def run_agent(
         _, name, args = kind
         if screen_inspection and name in {"read_file", "write_file", "list_files", "run_command", "github_issues", "github_read_file", "github_push", "github_open_pr", "github_merge"}:
             return "I could not interpret the live screen image, so I stopped rather than inspect unrelated project files. Check that the selected Qwen3-VL model has its matching mmproj vision projector installed."
+        if desktop_task and name not in DESKTOP_TOOLS:
+            return f"stopped: the model requested non-desktop tool {name!r}; no project or GitHub action was run"
         result = tools.call(name, args)
         if name in {"click", "move_mouse", "drag", "type_text", "press_key", "hotkey", "scroll"}:
             # Always feed the model a fresh frame after desktop input so it can
