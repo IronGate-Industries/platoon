@@ -71,6 +71,19 @@ class Control:
             self.ai_enabled = False
             self.stop_requested = True
 
+    def wait_for_ai(self, timeout: float | None = None) -> bool:
+        """Wait for the user-idle handoff instead of failing the first input."""
+        deadline = self._clock() + (self._idle + 1.0 if timeout is None else timeout)
+        while self._clock() <= deadline:
+            self.tick()
+            if self.may_act():
+                return True
+            with self._lock:
+                if self.stop_requested or not self.ai_enabled:
+                    return False
+            time.sleep(0.1)
+        return self.may_act()
+
     # ---- input events ----------------------------------------------------
 
     def user_moved(self) -> None:
