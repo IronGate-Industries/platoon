@@ -13,7 +13,8 @@ from __future__ import annotations
 import base64
 import subprocess
 import webbrowser
-from io import BytesIO
+import mss
+import mss.tools
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -151,45 +152,59 @@ class ToolRunner:
             )
 
     @staticmethod
-    def _pyautogui():
+    def _input_controllers():
         try:
-            import pyautogui
-        except Exception as exc:  # ImportError, or no display on Linux
+            from pynput import keyboard, mouse
+            return mouse.Controller(), keyboard.Controller(), mouse.Button, keyboard.Key
+        except Exception as exc:
             raise ToolError(f"screen control is not available here: {exc}") from exc
-        pyautogui.FAILSAFE = True  # moving the mouse into a screen corner stops the automation
-        return pyautogui
+
+    @staticmethod
+    def _monitor():
+        try:
+            with mss.mss() as capture:
+                return dict(capture.monitors[1])
+        except Exception as exc:
+            raise ToolError(f"live screen view is not available here: {exc}") from exc
 
     def screenshot(self) -> str:
-        """Capture the desktop as a compact data URI for the vision model."""
-        self._screen_gate("screen_screenshot", "capture the current desktop")
-        shot = self._pyautogui().screenshot()
-        original_width, original_height = shot.size
-        shot.thumbnail((1600, 1200))
-        self._screenshot_scale = (original_width / shot.width, original_height / shot.height)
-        buffer = BytesIO()
-        shot.save(buffer, format="JPEG", quality=78, optimize=True)
-        encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
-        return f"data:image/jpeg;base64,{encoded}"
+        """Capture a fresh frame of the primary display for the vision model."""
+        self._screen_gate("screen_screenshot", "view the current desktop")
+        try:
+            with mss.mss() as capture:
+                monitor = capture.monitors[1]
+                shot = capture.grab(monitor)
+                self._screen_origin = (monitor["left"], monitor["top"])
+                self._screenshot_scale = (1.0, 1.0)
+                encoded = base64.b64encode(mss.tools.to_png(shot.rgb, shot.size)).decode("ascii")
+        except Exception as exc:
+            raise ToolError(f"could not capture the live screen: {exc}") from exc
+        return f"data:image/png;base64,{encoded}"
 
     def screen_size(self) -> str:
-        self._screen_gate("screen_size", "read the screen size")
-        width, height = self._pyautogui().size()
-        return f"{width}x{height}"
+        self._screen_gate("screen_size", "read the screen dimensions")
+        monitor = self._monitor()
+        return f"{monitor['width']}x{monitor['height']}"
 
     def click(self, x: int, y: int, button: str = "left") -> str:
         if button not in ("left", "right", "middle"):
             raise ToolError("button must be left, right or middle")
         self._screen_gate("screen_click", f"click at {x},{y} with the {button} button")
+        mouse, _, buttons, _ = self._input_controllers()
+        origin_x, origin_y = getattr(self, "_screen_origin", (0, 0))
         scale_x, scale_y = self._screenshot_scale
-        desktop_x, desktop_y = round(int(x) * scale_x), round(int(y) * scale_y)
+        desktop_x = origin_x + round(int(x) * scale_x)
+        desktop_y = origin_y + round(int(y) * scale_y)
         with self.control.ai_action():
-            self._pyautogui().click(desktop_x, desktop_y, button=button)
-        return f"clicked at screenshot position {x},{y} (desktop position {desktop_x},{desktop_y})"
+            mouse.position = (desktop_x, desktop_y)
+            mouse.click({"left": buttons.left, "right": buttons.right, "middle": buttons.middle}[button])
+        return f"clicked at screen position {x},{y}"
 
     def type_text(self, text: str) -> str:
         self._screen_gate("screen_type", f"type {len(text)} characters")
+        _, keyboard, _, _ = self._input_controllers()
         with self.control.ai_action():
-            self._pyautogui().write(text, interval=0.02)
+            keyboard.type(text)
         return f"typed {len(text)} characters"
 
     def press_key(self, key: str) -> str:
@@ -197,8 +212,15 @@ class ToolRunner:
         if key not in self._ALLOWED_KEYS:
             raise ToolError(f"key {key!r} is not allowed. Allowed keys: {', '.join(sorted(self._ALLOWED_KEYS))}")
         self._screen_gate("screen_key", f"press {key}")
+        _, keyboard, _, special = self._input_controllers()
+        key_value = {"enter": special.enter, "tab": special.tab, "esc": special.esc,
+                     "backspace": special.backspace, "delete": special.delete, "space": special.space,
+                     "up": special.up, "down": special.down, "left": special.left, "right": special.right,
+                     "home": special.home, "end": special.end, "pageup": special.page_up,
+                     "pagedown": special.page_down}[key]
         with self.control.ai_action():
-            self._pyautogui().press(key)
+            keyboard.press(key_value)
+            keyboard.release(key_value)
         return f"pressed {key}"
 
     def hotkey(self, keys: list[str]) -> str:
@@ -210,15 +232,34 @@ class ToolRunner:
                    "backspace", "delete", "up", "down", "left", "right"}
         if any(key not in allowed and not (len(key) == 1 and key.isalnum()) for key in normalized):
             raise ToolError("hotkey contains an unsupported key")
+        _, keyboard, _, special = self._input_controllers()
+        mapping = {"ctrl": special.ctrl, "alt": special.alt, "shift": special.shift,
+                   "win": special.cmd, "tab": special.tab, "enter": special.enter,
+                   "esc": special.esc, "space": special.space, "backspace": special.backspace,
+                   "delete": special.delete, "up": special.up, "down": special.down,
+                   "left": special.left, "right": special.right}
+        pressed = [mapping.get(key, key) for key in normalized]
         self._screen_gate("screen_hotkey", "+".join(normalized))
         with self.control.ai_action():
-            self._pyautogui().hotkey(*normalized)
+            try:
+                for key in pressed:
+                    keyboard.press(key)
+                for key in reversed(pressed):
+                    keyboard.release(key)
+            except Exception:
+                for key in reversed(pressed):
+                    try:
+                        keyboard.release(key)
+                    except Exception:
+                        pass
+                raise
         return f"pressed {'+'.join(normalized)}"
 
     def scroll(self, amount: int) -> str:
         self._screen_gate("screen_scroll", f"scroll {amount}")
+        mouse, _, _, _ = self._input_controllers()
         with self.control.ai_action():
-            self._pyautogui().scroll(int(amount))
+            mouse.scroll(0, int(amount))
         return f"scrolled {amount}"
 
     # ---- GitHub --------------------------------------------------------
