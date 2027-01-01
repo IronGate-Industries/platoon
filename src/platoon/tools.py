@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import subprocess
+import threading
 import webbrowser
 from collections.abc import Callable
 from pathlib import Path
@@ -44,6 +45,10 @@ class ToolRunner:
         self.control = control
         self._screenshot_scale = (1.0, 1.0)
         self._requested_screen_control = False
+        self._live_stop = threading.Event()
+        self._live_thread = None
+        self._live_lock = threading.Lock()
+        self._live_frame = None
         self._table: dict[str, Callable[..., str]] = {
             "read_file": self.read_file,
             "write_file": self.write_file,
@@ -51,6 +56,7 @@ class ToolRunner:
             "run_command": self.run_command,
             "open_url": self.open_url,
             "screenshot": self.screenshot,
+            "find_window": self.find_window,
             "screen_size": self.screen_size,
             "click": self.click,
             "move_mouse": self.move_mouse,
@@ -177,27 +183,96 @@ class ToolRunner:
         except Exception as exc:
             raise ToolError(f"live screen view is not available here: {exc}") from exc
 
+    def start_live_view(self, interval: float = 0.5) -> None:
+        """Continuously sample the primary display; consumers read the newest frame."""
+        if self._live_thread and self._live_thread.is_alive():
+            return
+        self._live_stop.clear()
+        def capture_loop() -> None:
+            while not self._live_stop.is_set():
+                try:
+                    frame = self._capture_frame()
+                    with self._live_lock:
+                        self._live_frame = frame
+                except Exception:
+                    pass
+                self._live_stop.wait(interval)
+        self._live_thread = threading.Thread(target=capture_loop, name="platoon-live-view", daemon=True)
+        self._live_thread.start()
+
+    def stop_live_view(self) -> None:
+        self._live_stop.set()
+        thread = self._live_thread
+        if thread and thread.is_alive():
+            thread.join(timeout=1.0)
+        self._live_thread = None
+
+    def _capture_frame(self) -> str:
+        import mss
+        from PIL import Image
+        from io import BytesIO
+        with mss.mss() as capture:
+            monitor = capture.monitors[1]
+            shot = capture.grab(monitor)
+            self._screen_origin = (monitor["left"], monitor["top"])
+            image = Image.frombytes("RGB", shot.size, shot.rgb)
+            original_width, original_height = image.size
+            image.thumbnail((768, 432), Image.Resampling.LANCZOS)
+            self._screenshot_scale = (original_width / image.width, original_height / image.height)
+            buffer = BytesIO()
+            image.save(buffer, format="JPEG", quality=65, optimize=True)
+            encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+        return f"data:image/jpeg;base64,{encoded}"
+
     def screenshot(self) -> str:
-        """Capture a fresh frame of the primary display for the vision model."""
+        """Return the newest frame from the continuously refreshed desktop view."""
         self._screen_gate("screen_screenshot", "view the current desktop")
+        self.start_live_view()
+        with self._live_lock:
+            frame = self._live_frame
+        if frame:
+            return frame
         try:
-            import mss
-            from PIL import Image
-            from io import BytesIO
-            with mss.mss() as capture:
-                monitor = capture.monitors[1]
-                shot = capture.grab(monitor)
-                self._screen_origin = (monitor["left"], monitor["top"])
-                image = Image.frombytes("RGB", shot.size, shot.rgb)
-                original_width, original_height = image.size
-                image.thumbnail((768, 432), Image.Resampling.LANCZOS)
-                self._screenshot_scale = (original_width / image.width, original_height / image.height)
-                buffer = BytesIO()
-                image.save(buffer, format="JPEG", quality=65, optimize=True)
-                encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+            frame = self._capture_frame()
+            with self._live_lock:
+                self._live_frame = frame
+            return frame
         except Exception as exc:
             raise ToolError(f"could not capture the live screen: {exc}") from exc
-        return f"data:image/jpeg;base64,{encoded}"
+
+    def find_window(self, title: str) -> str:
+        """Find and foreground an existing visible Windows window by title text."""
+        self._screen_gate("screen_find_window", f"find and focus window containing {title!r}")
+        if not title.strip():
+            raise ToolError("window title cannot be empty")
+        import os
+        if os.name != "nt":
+            raise ToolError("window discovery is currently supported on Windows only")
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        matches: list[tuple[int, str]] = []
+        callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        needle = title.casefold()
+        def visit(hwnd, _lparam):
+            if user32.IsWindowVisible(hwnd):
+                length = user32.GetWindowTextLengthW(hwnd)
+                if length:
+                    buffer = ctypes.create_unicode_buffer(length + 1)
+                    user32.GetWindowTextW(hwnd, buffer, length + 1)
+                    caption = buffer.value
+                    if needle in caption.casefold():
+                        matches.append((int(hwnd), caption))
+            return True
+        user32.EnumWindows(callback_type(visit), 0)
+        if not matches:
+            return "NOT_FOUND"
+        hwnd, caption = matches[0]
+        user32.ShowWindow(hwnd, 9)
+        user32.SetForegroundWindow(hwnd)
+        if int(user32.GetForegroundWindow() or 0) != hwnd:
+            return f"FOUND_NOT_FOCUSED: {caption}"
+        return f"FOUND_FOCUSED: {caption}"
 
     def screen_size(self) -> str:
         self._screen_gate("screen_size", "read the screen dimensions")
