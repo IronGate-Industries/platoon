@@ -204,8 +204,8 @@ class Session:
     def _start_watcher(self) -> Watcher | None:
         try:
             import pyautogui
-        except ImportError:
-            return None  # screen tools will say what is missing when used
+        except Exception:
+            return None  # screen tools report the problem when used
         watcher = Watcher(self.control, position=lambda: tuple(pyautogui.position()))
         watcher.start()
         return watcher

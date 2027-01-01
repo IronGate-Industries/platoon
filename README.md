@@ -51,7 +51,7 @@ A leading `/` or `\` is optional, so `/switch qwen` works too.
 
 While a task runs, Platoon prints what it is doing and how long it has taken, and prints the total when it finishes.
 
-GitHub tokens are kept in the system keychain when the optional `keyring` package is installed (`pip install -e ".[keyring]"`). Otherwise they go in a file in your Platoon data folder, which is readable only by your user account.
+GitHub tokens are kept in the system keychain when the `keyring` package is available. Otherwise they go in a file in your Platoon data folder, which is readable only by your user account.
 
 Models are stored in `%LOCALAPPDATA%\platoon\models` on Windows and in
 `~/.local/share/platoon/models` on Linux. A download that is interrupted can
@@ -77,7 +77,7 @@ $env:CMAKE_ARGS = "-DGGML_CUDA=on"; pip install -e .
 Useful flags: `--ctx 8192`, `--gpu-layers -1` (all layers on GPU; `0` forces
 CPU), `--threads N`, `--workspace DIR`.
 
-To build the `.exe` yourself on Windows: `.\packaging\windows\build_exe.ps1`.
+The Windows `.exe` already includes the screen-control parts, so nothing else needs installing. To build the `.exe` yourself on Windows: `.\packaging\windows\build_exe.ps1`.
 
 ## Tests
 
