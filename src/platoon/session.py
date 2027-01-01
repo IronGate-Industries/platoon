@@ -80,6 +80,7 @@ class Session:
         self.active = None
         with self.tasks.run(f"Loading {path.name}", live=True):
             self.runtime = self._loader(path)
+        self._announce_vision_status()
 
     def restore_last_model(self) -> None:
         """Load the model chosen last time, if it is still installed."""
