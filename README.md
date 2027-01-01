@@ -53,7 +53,7 @@ is saved, so the next start uses it again.
 | `team <n> "<task>"` | Ask the Planner to split a task across `n` agents |
 | `quit` | Exit |
 
-Commands may optionally start with `-` or `/`. Ordinary text is always treated as a request; there is no `do` command.
+Commands may optionally start with `-` or `/`. Every other line is sent to the agent as a natural-language request.
 
 For every request, Platoon receives a fresh frame of the primary display. It first decides whether computer interaction is actually needed; ordinary questions are answered without taking action. If interaction is needed, it can use mouse clicks, keyboard input, shortcuts, and scrolling, then refresh the screen to verify. Screen capture uses MSS and input uses pynput—PyAutoGUI, pyscreeze, and Pillow are not required. Move the mouse to take control; Shift+Alt+R is the emergency stop. Screen actions still pass through Platoon's permission system.
 
