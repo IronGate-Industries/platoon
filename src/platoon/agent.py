@@ -1,0 +1,91 @@
+"""Agent loop: the model proposes one tool call per turn, the runner carries it out.
+
+The model replies either with one JSON tool call, or with `DONE:` and a short
+summary. Results go back to the model until it finishes or runs out of steps.
+
+SPDX-License-Identifier: GPL-3.0-or-later
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Callable
+from pathlib import Path
+
+from platoon.tools import ToolRunner
+
+TOOL_HELP = """\
+read_file      {"path": "src/app.py"}                 read a file in the project
+write_file     {"path": "src/app.py", "content": "…"}   create or overwrite a file in the project
+list_files     {"path": "."}                          list a folder in the project
+run_command    {"command": "pytest -q"}               run a shell command in the project folder
+open_url       {"url": "https://example.com"}         open a web page in the browser
+github_issues  {}                                     list open issues in this repository
+github_read_file {"path": "README.md"}                read a file from the repository on GitHub
+github_push    {"branch": "feature-x"}                push a branch to GitHub
+github_open_pr {"title": "…", "head": "feature-x", "base": "main", "body": "…"}
+github_merge   {"number": 12}                         merge a pull request
+"""
+
+MAX_STEPS = 8
+
+
+def system_prompt(workspace: Path) -> str:
+    return (
+        f"You are Platoon's coding agent. The project folder is {workspace}.\n"
+        "To use a tool, reply with ONLY one JSON object, for example:\n"
+        '{"tool": "read_file", "args": {"path": "README.md"}}\n'
+        "Tools:\n" + TOOL_HELP +
+        "Use one tool per reply. After each tool result you will get the next turn.\n"
+        "When the task is finished, reply with: DONE: <one or two sentences summarising what you did>."
+    )
+
+
+def parse_reply(text: str):
+    """Return ("done", summary), ("tool", name, args), or ("invalid", text)."""
+    stripped = text.strip()
+    if stripped.upper().startswith("DONE"):
+        return ("done", stripped.split(":", 1)[1].strip() if ":" in stripped else stripped)
+    for m in re.finditer(r"\{.*\}", stripped, re.DOTALL):
+        try:
+            obj = json.loads(m.group(0))
+        except ValueError:
+            continue
+        if isinstance(obj, dict) and isinstance(obj.get("tool"), str):
+            args = obj.get("args") or {}
+            if isinstance(args, dict):
+                return ("tool", obj["tool"], args)
+    return ("invalid", stripped)
+
+
+def run_agent(
+    task: str,
+    generate: Callable[[list[dict[str, str]]], str],
+    tools: ToolRunner,
+    workspace: Path,
+    say: Callable[[str], None],
+    max_steps: int = MAX_STEPS,
+) -> str:
+    messages = [
+        {"role": "system", "content": system_prompt(workspace)},
+        {"role": "user", "content": task},
+    ]
+    for step in range(1, max_steps + 1):
+        reply = generate(messages)
+        messages.append({"role": "assistant", "content": reply})
+        kind = parse_reply(reply)
+        if kind[0] == "done":
+            return kind[1]
+        if kind[0] == "invalid":
+            messages.append({
+                "role": "user",
+                "content": "That was not a tool call or DONE. Reply with one JSON tool call, "
+                           "or with DONE: <summary>.",
+            })
+            continue
+        _, name, args = kind
+        say(f"  [{step}] {name} {json.dumps(args, ensure_ascii=False)[:120]}")
+        result = tools.call(name, args)
+        messages.append({"role": "user", "content": f"TOOL RESULT ({name}):\n{result}"})
+    return f"stopped after {max_steps} steps without finishing"
