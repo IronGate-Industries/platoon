@@ -36,7 +36,7 @@ github_open_pr {"title": "â€¦", "head": "feature-x", "base": "main", "body": "â€
 github_merge   {"number": 12}                         merge a pull request
 """
 
-MAX_STEPS = 8
+MAX_STEPS = 24
 
 
 def system_prompt(workspace: Path) -> str:
