@@ -2,7 +2,7 @@
 
 Platoon is an open-source (GPL-3.0-or-later) local computer-use agent. It runs
 Qwen3-VL vision-language GGUF weights locally through llama-cpp-python, with no
-remote inference API and no telemetry. It can inspect screenshots and use the
+remote inference API and no telemetry. It receives a fresh live screen frame with each request and can use the
 mouse and keyboard in desktop applications such as Chrome and IntelliJ.
 
 > Vision support: Qwen3-VL 8B Instruct (Q4_K_M) plus its matching Q8_0
@@ -45,7 +45,6 @@ is saved, so the next start uses it again.
 | `switch` | Show the active model |
 | `switch qwen` | Numbered list of Qwen models; type a number to pick one |
 | `switch <id>` | Pick a model directly, for example `switch qwen3-vl-8b` |
-| `do <task>` | Ask Platoon to carry out a task in the project or on the desktop |
 | `permissions` | View or change the permission tier for screen and system actions |
 | `github login` | Connect to GitHub: `s` signs in through your browser, `t` pastes a personal access token |
 | `github client <id>` | Save the GitHub OAuth App client ID that browser sign-in needs (public, not a secret) |
@@ -54,9 +53,9 @@ is saved, so the next start uses it again.
 | `team <n> "<task>"` | Ask the Planner to split a task across `n` agents |
 | `quit` | Exit |
 
-A leading `/`, `\` or `-` is optional, so `/switch qwen` and `-switch qwen` work too.
+Commands may optionally start with `-` or `/`. Ordinary text is always treated as a request; there is no `do` command.
 
-For desktop tasks, Platoon captures the current screen, reasons over the screenshot, and can use mouse clicks, keyboard input, shortcuts, and scrolling. It re-checks the screen after actions. Move the mouse to take control; Shift+Alt+R is the emergency stop. Screen actions still pass through Platoon's permission system.
+For every request, Platoon receives a fresh frame of the primary display. It first decides whether computer interaction is actually needed; ordinary questions are answered without taking action. If interaction is needed, it can use mouse clicks, keyboard input, shortcuts, and scrolling, then refresh the screen to verify. Screen capture uses MSS and input uses pynput—PyAutoGUI, pyscreeze, and Pillow are not required. Move the mouse to take control; Shift+Alt+R is the emergency stop. Screen actions still pass through Platoon's permission system.
 
 GitHub tokens are kept in the system keychain when the `keyring` package is available. Otherwise they go in a file in your Platoon data folder, which is readable only by your user account.
 
@@ -83,7 +82,7 @@ download the packaged `platoon.exe` from the Actions artifact.
 Useful flags: `--ctx 8192`, `--gpu-layers -1` (all layers on GPU; `0` forces
 CPU), `--threads N`, `--workspace DIR`.
 
-The Windows `.exe` already includes the screen-control parts, so nothing else needs installing.
+The Windows `.exe` already includes MSS screen capture and pynput input, so nothing else needs installing.
 
 ## Tests
 
