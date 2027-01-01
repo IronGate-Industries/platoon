@@ -37,6 +37,8 @@ def make_control():
 def test_ai_has_control_after_enable_and_user_movement_takes_it():
     control, clock = make_control()
     control.enable_ai()
+    assert control.owner is Owner.USER and not control.may_act()
+    control.request_control()
     assert control.owner is Owner.AI and control.may_act()
     control.user_moved()
     assert control.owner is Owner.USER and not control.may_act()
@@ -45,6 +47,7 @@ def test_ai_has_control_after_enable_and_user_movement_takes_it():
 def test_control_returns_to_ai_after_fifteen_idle_seconds():
     control, clock = make_control()
     control.enable_ai()
+    control.request_control()
     control.user_moved()
     clock.now = 14.9
     control.tick()
@@ -68,6 +71,7 @@ def test_user_movement_restarts_the_idle_count():
 def test_platform_own_movements_are_not_mistaken_for_the_user():
     control, clock = make_control()
     control.enable_ai()
+    control.request_control()
     control.note_position((100, 100))
     with control.ai_action():
         control.note_position((400, 400))  # Platoon moved the mouse
@@ -78,6 +82,7 @@ def test_platform_own_movements_are_not_mistaken_for_the_user():
 def test_real_user_movement_is_detected():
     control, clock = make_control()
     control.enable_ai()
+    control.request_control()
     control.note_position((100, 100))
     control.note_position((250, 90))  # outside any AI action
     assert control.owner is Owner.USER
@@ -86,6 +91,7 @@ def test_real_user_movement_is_detected():
 def test_escape_stops_and_gives_control_to_user():
     control, clock = make_control()
     control.enable_ai()
+    control.request_control()
     control.escape()
     assert control.owner is Owner.USER
     assert control.stop_requested
@@ -105,6 +111,7 @@ def test_enable_ai_again_clears_the_stop():
 def test_status_text_names_the_owner():
     control, _ = make_control()
     control.enable_ai()
+    control.request_control()
     assert "Platoon is in control" in control.status
     control.user_moved()
     assert "You are in control" in control.status
