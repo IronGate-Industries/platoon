@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,13 +7,11 @@ name = "platoon"
 version = "0.1.0"
 description = "Open-source local visual computer-use agent powered by Qwen3-VL GGUF."
 readme = "README.md"
-license = { text = "GPL-3.0-or-later" }
+license = "GPL-3.0-or-later"
 requires-python = ">=3.10"
 dependencies = [
-    # Embedded llama.cpp bindings. Installed with GPU support via CMAKE_ARGS
-    # (see README). No external server is ever started.
+    # Embedded llama.cpp bindings. Windows builds install the official prebuilt CPU wheel.
     "llama-cpp-python>=0.3.38",
-    # Screen control and the escape key. Imported lazily; the rest of Platoon works without them.
     "pyautogui>=0.9",
     "pynput>=1.7",
 ]
