@@ -342,41 +342,70 @@ def test_agent_stops_at_the_step_limit(project):
     assert summary.startswith("stopped after 3 steps")
 
 
-def test_notepad_java_request_uses_short_desktop_sequence(project):
+def test_notepad_java_request_checks_for_existing_window_before_launch(project):
+    class FakeTools:
+        def __init__(self, existing=False):
+            self.calls = []
+            self.existing = existing
+            self.find_count = 0
+
+        def call(self, name, args):
+            self.calls.append((name, args))
+            if name == "screenshot":
+                return "data:image/jpeg;base64,ZmFrZQ=="
+            if name == "find_window":
+                self.find_count += 1
+                if self.existing or self.find_count > 1:
+                    return "FOUND_FOCUSED: Untitled - Notepad"
+                return "NOT_FOUND"
+            return "ok"
+
+    replies = [
+        "DONE: YES - the Windows Run dialog is open.",
+        "DONE: YES - the Run input contains notepad.",
+        "DONE: YES - a Notepad editing window is visible.",
+        "DONE: YES - the Java source is visible.",
+    ]
+    tools = FakeTools()
+    result = run_agent(
+        'Open Notepad and make a program written in java that prints "Hello World"',
+        lambda messages: replies.pop(0), tools, project, say=lambda s: None,
+    )
+    assert [name for name, _ in tools.calls] == [
+        "find_window", "hotkey", "screenshot", "type_text", "screenshot",
+        "press_key", "find_window", "screenshot", "type_text", "screenshot",
+    ]
+    assert tools.calls[0] == ("find_window", {"title": "Notepad"})
+    assert tools.calls[1] == ("hotkey", {"keys": ["win", "r"]})
+    assert tools.calls[3] == ("type_text", {"text": "notepad"})
+    assert "System.out.println" in tools.calls[8][1]["text"]
+    assert "Java Hello World program entered" in result
+
+
+def test_notepad_java_request_reuses_existing_window_without_run_dialog(project):
     class FakeTools:
         def __init__(self):
             self.calls = []
 
         def call(self, name, args):
             self.calls.append((name, args))
+            if name == "find_window":
+                return "FOUND_FOCUSED: Untitled - Notepad"
             if name == "screenshot":
                 return "data:image/jpeg;base64,ZmFrZQ=="
             return "ok"
 
     tools = FakeTools()
-    seen = []
-
     replies = iter([
-        "DONE: YES - the Windows Run dialog is open.",
-        "DONE: YES - the Run input contains notepad.",
-        "DONE: YES - a Notepad editing window is visible.",
-        "DONE: The Java Hello World program is visible in Notepad.",
+        "DONE: YES - Notepad editing area is visible.",
+        "DONE: YES - Java source is visible.",
     ])
-
-    def generate(messages):
-        seen.append(messages)
-        return next(replies)
-
     result = run_agent(
         'Open Notepad and make a program written in java that prints "Hello World"',
-        generate, tools, project, say=lambda s: None,
+        lambda messages: next(replies), tools, project, say=lambda s: None,
     )
     assert [name for name, _ in tools.calls] == [
-        "hotkey", "screenshot", "type_text", "screenshot",
-        "press_key", "screenshot", "type_text", "screenshot",
+        "find_window", "screenshot", "type_text", "screenshot",
     ]
-    assert tools.calls[0][1] == {"keys": ["win", "r"]}
-    assert tools.calls[2][1] == {"text": "notepad"}
-    assert "System.out.println" in tools.calls[6][1]["text"]
-    assert result == "The Java Hello World program is visible in Notepad."
-    assert seen[0][-1]["content"][1]["type"] == "image_url"
+    assert not any(name == "hotkey" for name, _ in tools.calls)
+    assert "Java Hello World program entered" in result
