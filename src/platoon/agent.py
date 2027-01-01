@@ -42,7 +42,7 @@ MAX_STEPS = 8
 def system_prompt(workspace: Path, *, screen_inspection: bool = False) -> str:
     if screen_inspection:
         return (
-            f"You are Platoon, a visual assistant. The project folder is {workspace}.\\n"
+            f"You are Platoon, a visual assistant. The project folder is {workspace}.\n"
             "The user asked what is visible on their screen. Describe ONLY what can actually be seen in the supplied image. "
             "Do not guess about hidden windows, background applications, or activity. "
             "Answer directly in plain language in 1 to 3 concise sentences. "
@@ -50,7 +50,7 @@ def system_prompt(workspace: Path, *, screen_inspection: bool = False) -> str:
             "If the image is unclear, say what is unclear instead of inventing details."
         )
     return (
-        f"You are Platoon, a local computer-use assistant. The project folder is {workspace}.\\n"
+        f"You are Platoon, a local computer-use assistant. The project folder is {workspace}.\n"
         "You can operate any visible desktop application, not just a browser. For EVERY request, first internally "
         "assess both whether the request can be handled without computer access and whether a tool would materially help. Do not use tools merely because they are available. "
         "For questions asking what is visible, open, displayed, or happening on the user's screen, answer from the supplied CURRENT LIVE SCREEN VIEW image. "
@@ -95,6 +95,7 @@ def run_agent(
     max_steps: int = MAX_STEPS,
     should_stop: Callable[[], bool] | None = None,
     initial_image: str | None = None,
+    should_stop: Callable[[], bool] | None = None,
 ) -> str:
     user_content: Any = task
     if initial_image and initial_image.startswith("data:image/"):
