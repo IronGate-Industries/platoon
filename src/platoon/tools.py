@@ -57,7 +57,7 @@ class ToolRunner:
             "list_files": self.list_files,
             "run_command": self.run_command,
             "open_url": self.open_url,
-            "screenshot": self.screenshot,
+            "live_view": self.live_view,
             "find_window": self.find_window,
             "screen_size": self.screen_size,
             "click": self.click,
@@ -81,7 +81,7 @@ class ToolRunner:
         try:
             result = fn(**args)
             # Preserve image payloads; clipping base64 would corrupt them.
-            return result if name == "screenshot" else _clip(result)
+            return result if name == "live_view" else _clip(result)
         except Denied as exc:
             return f"denied: {exc}"
         except (ToolError, ValueError, OSError, TypeError, github.GitHubError) as exc:
@@ -227,9 +227,9 @@ class ToolRunner:
             encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
         return f"data:image/jpeg;base64,{encoded}"
 
-    def screenshot(self) -> str:
+    def live_view(self) -> str:
         """Return the newest frame from the continuously refreshed desktop view."""
-        self._screen_gate("screen_screenshot", "view the current desktop")
+        self._screen_gate("screen_screenshot", "read the continuously refreshed live desktop view")
         self.start_live_view()
         with self._live_lock:
             previous_seq = self._live_seq
