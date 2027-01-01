@@ -10,7 +10,7 @@ readme = "README.md"
 license = "GPL-3.0-or-later"
 requires-python = ">=3.10"
 dependencies = [
-    # Embedded llama.cpp bindings. Windows builds install the official prebuilt CPU wheel.
+    # Embedded llama.cpp bindings. The Windows executable build compiles an explicit AVX2 CPU target.
     "llama-cpp-python>=0.3.38",
     "pyautogui>=0.9",
     "pynput>=1.7",
