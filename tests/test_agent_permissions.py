@@ -351,7 +351,7 @@ def test_notepad_java_request_checks_for_existing_window_before_launch(project):
 
         def call(self, name, args):
             self.calls.append((name, args))
-            if name == "screenshot":
+            if name == "live_view":
                 return "data:image/jpeg;base64,ZmFrZQ=="
             if name == "find_window":
                 self.find_count += 1
@@ -372,8 +372,8 @@ def test_notepad_java_request_checks_for_existing_window_before_launch(project):
         lambda messages: replies.pop(0), tools, project, say=lambda s: None,
     )
     assert [name for name, _ in tools.calls] == [
-        "find_window", "hotkey", "screenshot", "type_text", "screenshot",
-        "press_key", "find_window", "screenshot", "type_text", "screenshot",
+        "find_window", "hotkey", "live_view", "type_text", "live_view",
+        "press_key", "find_window", "live_view", "type_text", "live_view",
     ]
     assert tools.calls[0] == ("find_window", {"title": "Notepad"})
     assert tools.calls[1] == ("hotkey", {"keys": ["win", "r"]})
@@ -391,7 +391,7 @@ def test_notepad_java_request_reuses_existing_window_without_run_dialog(project)
             self.calls.append((name, args))
             if name == "find_window":
                 return "FOUND_FOCUSED: Untitled - Notepad"
-            if name == "screenshot":
+            if name == "live_view":
                 return "data:image/jpeg;base64,ZmFrZQ=="
             return "ok"
 
@@ -405,7 +405,7 @@ def test_notepad_java_request_reuses_existing_window_without_run_dialog(project)
         lambda messages: next(replies), tools, project, say=lambda s: None,
     )
     assert [name for name, _ in tools.calls] == [
-        "find_window", "screenshot", "type_text", "screenshot",
+        "find_window", "live_view", "type_text", "live_view",
     ]
     assert not any(name == "hotkey" for name, _ in tools.calls)
     assert "Java Hello World program entered" in result
