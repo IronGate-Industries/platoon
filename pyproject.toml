@@ -11,7 +11,7 @@ license = "GPL-3.0-or-later"
 requires-python = ">=3.10"
 dependencies = [
     # Embedded llama.cpp bindings. The Windows executable build compiles an explicit AVX2 CPU target.
-    "llama-cpp-python>=0.3.38",
+    "llama-cpp-python>=0.3.39",
     "mss>=9.0",
     "Pillow>=10.0",
     "pynput>=1.7",
