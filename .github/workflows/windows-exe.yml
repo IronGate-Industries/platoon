@@ -8,6 +8,13 @@ on:
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      # Build llama.cpp for a generic x86-64 CPU. The default (GGML_NATIVE=ON)
+      # targets the CI runner's CPU and crashes with 0xc000001d (illegal
+      # instruction) on CPUs that lack its extensions.
+      CMAKE_ARGS: >-
+        -DGGML_NATIVE=OFF -DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_AVX512=OFF
+        -DGGML_FMA=OFF -DGGML_F16C=OFF
     steps:
       - name: Match the repository's SHA-256 object format
         shell: pwsh
