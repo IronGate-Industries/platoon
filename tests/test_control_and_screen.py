@@ -134,12 +134,12 @@ def test_screen_tools_need_a_control_object(tmp_path):
     assert "not available in this session" in tools.call("screen_size", {})
 
 
-def test_screen_tools_report_a_missing_pyautogui(tmp_path, monkeypatch):
-    monkeypatch.setitem(sys.modules, "pyautogui", None)  # makes `import pyautogui` fail
+def test_screen_tools_report_a_missing_mss(tmp_path, monkeypatch):
+    monkeypatch.setitem(sys.modules, "mss", None)  # makes screen capture unavailable
     control, _ = make_control()
     control.enable_ai()
     tools, seen = _runner(tmp_path, control)
-    result = tools.call("screen_size", {})
+    result = tools.call("screenshot", {})
     assert "not available here" in result
     assert seen == []  # the screen tier is inside the project tier, so no prompt
 
