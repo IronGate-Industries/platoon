@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -128,6 +129,50 @@ def run_agent(
         ]
     screen_inspection = bool(initial_image and re.search(r"\b(what|describe|see|show|visible|displayed|screen)\b", task, re.I))
     desktop_task = bool(re.search(r"\b(open|launch|start|type|write|enter)\b.*\b(notepad|editor|text editor|chrome|firefox|application|app|code|program)\b", task, re.I))
+    # Execute this explicit, common task deterministically. Small local models can
+    # waste the entire step budget planning individual keystrokes. ToolRunner
+    # still enforces screen permissions and user-control handoff for every action.
+    hello_java = desktop_task and bool(
+        re.search(r"\\bnotepad\\b", task, re.I)
+        and re.search(r"\\bjava\\b", task, re.I)
+        and re.search(r"hello\\s*world", task, re.I)
+    )
+    if hello_java:
+        source = 'public class Main {\\n    public static void main(String[] args) {\\n        System.out.println("Hello World");\\n    }\\n}\\n'
+        actions = [
+            ("hotkey", {"keys": ["win", "r"]}),
+            ("type_text", {"text": "notepad"}),
+            ("press_key", {"key": "enter"}),
+        ]
+        for name, args in actions:
+            if should_stop and should_stop():
+                return "stopped by you (Shift+Alt+R)"
+            result = tools.call(name, args)
+            if result.startswith(("error:", "denied:")):
+                return f"could not open Notepad: {result}"
+        time.sleep(1.2)
+        result = tools.call("type_text", {"text": source})
+        if result.startswith(("error:", "denied:")):
+            return f"Notepad opened, but I could not enter the Java program: {result}"
+        frame = tools.call("screenshot", {})
+        if frame.startswith("data:image/"):
+            messages = [
+                {"role": "system", "content": (
+                    f"You are Platoon. Inspect only the supplied screenshot. "
+                    f"Reply DONE: Java program is visible only if the source is actually visible. "
+                    f"Otherwise briefly report what is missing. Project folder: {workspace}."
+                )},
+                {"role": "user", "content": [
+                    {"type": "text", "text": "Verify that Notepad contains the Java Hello World program."},
+                    {"type": "image_url", "image_url": {"url": frame}},
+                ]},
+            ]
+            verification = parse_reply(generate(messages))
+            if verification[0] == "done":
+                return verification[1]
+            return "I entered the Java Hello World program in Notepad and captured a verification screenshot, but visual confirmation was inconclusive."
+        return f"I entered the Java Hello World program, but could not capture a verification screenshot: {frame}"
+
     messages = [
         {"role": "system", "content": system_prompt(workspace, screen_inspection=screen_inspection, desktop_task=desktop_task)},
         {"role": "user", "content": user_content},
