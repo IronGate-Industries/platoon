@@ -70,8 +70,8 @@ def system_prompt(workspace: Path, *, screen_inspection: bool = False, desktop_t
             f"You are Platoon, a desktop automation assistant. The project folder is {workspace}.\n"
             "The user explicitly asked you to operate a desktop application. Use desktop tools only; never inspect project files or use GitHub tools. "
             "Use only screenshot, screen_size, click, move_mouse, drag, type_text, press_key, hotkey, and scroll. "
-            "To open a Windows app, use hotkey with [\"win\", \"r\"], then type_text with its name, then press_key enter. "
-            "Take a screenshot after opening it. To enter code, send the complete code in one type_text call, then screenshot to verify. "
+            "Before opening any named app, call find_window with its title. If it returns FOUND_FOCUSED, reuse that window; if NOT_FOUND, open it with Win+R, type its name, and press Enter. If it returns FOUND_NOT_FOCUSED, stop without typing. "
+            "The desktop view is continuously refreshed in the background; screenshot returns the newest frame. After opening an app, inspect the live frame before typing. To enter code, send the complete code in one type_text call, then inspect a newer frame to verify. "
             "Use one JSON tool call per reply. When verified complete, reply DONE: with a short confirmation.\n"
             "Tools:\n" + DESKTOP_TOOL_HELP
         )
@@ -79,6 +79,7 @@ def system_prompt(workspace: Path, *, screen_inspection: bool = False, desktop_t
         f"You are Platoon, a local computer-use assistant. The project folder is {workspace}.\n"
         "You can operate any visible desktop application, not just a browser. For EVERY request, first internally "
         "assess both whether the request can be handled without computer access and whether a tool would materially help. Do not use tools merely because they are available. "
+        "The primary display is continuously sampled in the background while a task runs; use the newest LIVE SCREEN VIEW frame, not an assumed or stale image. "
         "For questions asking what is visible, open, displayed, or happening on the user's screen, answer from the supplied CURRENT LIVE SCREEN VIEW image. "
         "For those screen-inspection questions, do not call list_files, read_file, or any project/GitHub tools; the desktop image is the source of truth. "
         "If no image is supplied, say that screen viewing is unavailable rather than guessing or inspecting project files. "
