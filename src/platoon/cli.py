@@ -5,7 +5,7 @@ Commands at the prompt (a leading `/` or `\\` is optional):
   switch qwen             numbered list of Qwen models; type a number to pick one
   switch <model>          pick a model by id, e.g. `switch qwen3-8b`
   github login|status|logout
-                          connect Splatoon to GitHub with a personal access token
+                          connect Platoon to GitHub with a personal access token
   reasoning [low|medium|high]
                           show or set how much the model may write per reply
   team <n> "<task>"       run the Planner over an n-agent team
@@ -21,18 +21,18 @@ import shlex
 import sys
 from pathlib import Path
 
-from splatoon import __version__
-from splatoon.bus import Message
-from splatoon.model import ModelConfig, ModelRuntime
-from splatoon.planner import Planner, Subtask
-from splatoon.session import IO, Session
-from splatoon.tasks import Tasks
+from platoon import __version__
+from platoon.bus import Message
+from platoon.model import ModelConfig, ModelRuntime
+from platoon.planner import Planner, Subtask
+from platoon.session import IO, Session
+from platoon.tasks import Tasks
 
-SYSTEM_PROMPT = "You are Splatoon, a careful local coding assistant."
+SYSTEM_PROMPT = "You are Platoon, a careful local coding assistant."
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="splatoon", description="Local Qwen coding CLI (in-process).")
+    p = argparse.ArgumentParser(prog="platoon", description="Local Qwen coding CLI (in-process).")
     p.add_argument("--model", type=Path, help="load this .gguf file instead of the saved choice")
     p.add_argument("--ctx", type=int, default=8192, help="context window in tokens")
     p.add_argument(
@@ -43,7 +43,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--threads", type=int, default=None, help="CPU threads for inference")
     p.add_argument("--workspace", type=Path, default=Path.cwd(), help="project directory")
-    p.add_argument("--version", action="version", version=f"splatoon {__version__}")
+    p.add_argument("--version", action="version", version=f"platoon {__version__}")
     return p
 
 
@@ -131,12 +131,12 @@ def _chat(session: Session, history: list[dict[str, str]], raw: str) -> None:
 def repl(session: Session, workspace: Path) -> None:
     history: list[dict[str, str]] = [{"role": "system", "content": SYSTEM_PROMPT}]
     print(
-        "splatoon ready. Type `switch qwen` to pick a model, `github login` to connect GitHub, "
+        "platoon ready. Type `switch qwen` to pick a model, `github login` to connect GitHub, "
         "`reasoning` to set the reply size, or `team <n> \"<task>\"`. Type `quit` to exit."
     )
     while True:
         try:
-            raw = input("splatoon> ").strip()
+            raw = input("platoon> ").strip()
         except (EOFError, KeyboardInterrupt):
             print()
             return

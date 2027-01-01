@@ -16,9 +16,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from splatoon.bus import BusError, Message, MessageBus
-from splatoon.model import Generator
-from splatoon.state import TeamState
+from platoon.bus import BusError, Message, MessageBus
+from platoon.model import Generator
+from platoon.state import TeamState
 
 PLANNER_SYSTEM = (
     "You are the Planner for a team of coding agents. Split the user's task "

@@ -1,6 +1,6 @@
 # Packaging (planned for a later stage)
 
-- `linux/build_deb.sh`: builds `splatoon_<version>_amd64.deb` with
+- `linux/build_deb.sh`: builds `platoon_<version>_amd64.deb` with
   `dpkg-deb` from a staged `/usr/bin` launcher and a Python venv.
 - `windows/build_msi.ps1`: builds a Windows installer from a PyInstaller
   bundle.

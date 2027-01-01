@@ -11,15 +11,15 @@ from pathlib import Path
 
 import pytest
 
-from splatoon import catalog
-from splatoon.catalog import CATALOG, ModelFile, ModelSpec, find_spec
-from splatoon.downloader import DownloadError, download, is_installed
-from splatoon.session import IO, Session
+from platoon import catalog
+from platoon.catalog import CATALOG, ModelFile, ModelSpec, find_spec
+from platoon.downloader import DownloadError, download, is_installed
+from platoon.session import IO, Session
 
 
 @pytest.fixture(autouse=True)
 def isolated_home(tmp_path, monkeypatch):
-    monkeypatch.setenv("SPLATOON_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("PLATOON_HOME", str(tmp_path / "home"))
     return tmp_path / "home"
 
 
@@ -228,7 +228,7 @@ def test_restore_last_model_loads_installed_choice(tmp_path):
     folder.mkdir(parents=True)
     (folder / spec.primary_file).write_bytes(b"x")
 
-    from splatoon.config import save_config
+    from platoon.config import save_config
 
     save_config({"active_model": spec.id})
     session.restore_last_model()

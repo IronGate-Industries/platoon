@@ -3,7 +3,7 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "splatoon"
+name = "platoon"
 version = "0.1.0"
 description = "Open-source AI coding CLI that runs local Qwen GGUF models in-process."
 readme = "README.md"
@@ -20,7 +20,7 @@ dev = ["pytest>=8"]
 keyring = ["keyring>=25"]
 
 [project.scripts]
-splatoon = "splatoon.cli:main"
+platoon = "platoon.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

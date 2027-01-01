@@ -34,11 +34,11 @@ jobs:
           python -m pip install -e ".[dev]"
           python -m pytest -q
 
-      - name: Build splatoon.exe
+      - name: Build platoon.exe
         shell: pwsh
         run: ./packaging/windows/build_exe.ps1
 
       - uses: actions/upload-artifact@v4
         with:
-          name: splatoon-windows-exe
-          path: dist/splatoon.exe
+          name: platoon-windows-exe
+          path: dist/platoon.exe

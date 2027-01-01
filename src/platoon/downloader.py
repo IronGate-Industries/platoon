@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 
-from splatoon.catalog import HF_BASE, ModelSpec, model_dir
+from platoon.catalog import HF_BASE, ModelSpec, model_dir
 
 CHUNK = 1024 * 1024
 ProgressFn = Callable[[int, int], None]  # (bytes_done, bytes_total_or_0)
@@ -42,7 +42,7 @@ def _fetch(url: str, dest, progress: ProgressFn | None) -> None:
     part = dest.with_name(dest.name + ".part")
     start = part.stat().st_size if part.exists() else 0
 
-    headers = {"User-Agent": "splatoon/0.1"}
+    headers = {"User-Agent": "platoon/0.1"}
     if start:
         headers["Range"] = f"bytes={start}-"
     try:
