@@ -5,6 +5,7 @@ used. SPDX-License-Identifier: GPL-3.0-or-later
 """
 
 import sys
+import time
 
 import pytest
 
@@ -177,3 +178,28 @@ def test_click_rejects_unknown_button(tmp_path):
     control.enable_ai()
     tools, _ = _runner(tmp_path, control)
     assert "button must be" in tools.call("click", {"x": 1, "y": 1, "button": "turbo"})
+
+
+def test_live_view_keeps_refreshing_frames_in_background(tmp_path, monkeypatch):
+    control, _ = make_control()
+    tools, _ = _runner(tmp_path, control)
+    sequence = {"value": 0}
+
+    def fake_capture():
+        sequence["value"] += 1
+        return f"frame-{sequence['value']}"
+
+    monkeypatch.setattr(tools, "_capture_frame", fake_capture)
+    tools.start_live_view(interval=0.01)
+    try:
+        time.sleep(0.06)
+        with tools._live_lock:
+            first = tools._live_seq
+        time.sleep(0.06)
+        with tools._live_lock:
+            second = tools._live_seq
+        assert first > 0
+        assert second > first
+        assert tools._live_frame == f"frame-{second}"
+    finally:
+        tools.stop_live_view()
