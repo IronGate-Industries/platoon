@@ -9,11 +9,44 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 from __future__ import annotations
 
+import os
+import sys
 import threading
+from contextlib import contextmanager
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
+
+
+_NATIVE_STDERR_LOCK = threading.RLock()
+
+
+@contextmanager
+def _quiet_native_stderr():
+    """Suppress noisy C/C++ backend diagnostics during inference."""
+    with _NATIVE_STDERR_LOCK:
+        try:
+            sys.stderr.flush()
+            saved_fd = os.dup(2)
+            null_fd = os.open(os.devnull, os.O_WRONLY)
+        except OSError:
+            yield
+            return
+        try:
+            os.dup2(null_fd, 2)
+            with open(os.devnull, "w", encoding="utf-8") as sink:
+                previous_stderr = sys.stderr
+                sys.stderr = sink
+                try:
+                    yield
+                finally:
+                    sys.stderr = previous_stderr
+                    sys.stderr.flush()
+        finally:
+            os.dup2(saved_fd, 2)
+            os.close(saved_fd)
+            os.close(null_fd)
 
 
 class Generator(Protocol):
@@ -108,18 +141,19 @@ class ModelRuntime:
                 "mmproj GGUF and restart Platoon before sending images."
             )
         with self._lock:
-            chunks = self._llm.create_chat_completion(
-                messages=messages,
-                max_tokens=max_tokens,
-                temperature=self._config.temperature,
-                top_p=self._config.top_p,
-                stream=True,
-            )
-            for chunk in chunks:
-                delta = chunk["choices"][0].get("delta", {})
-                text = delta.get("content")
-                if text:
-                    yield text
+            with _quiet_native_stderr():
+                chunks = self._llm.create_chat_completion(
+                    messages=messages,
+                    max_tokens=max_tokens,
+                    temperature=self._config.temperature,
+                    top_p=self._config.top_p,
+                    stream=True,
+                )
+                for chunk in chunks:
+                    delta = chunk["choices"][0].get("delta", {})
+                    text = delta.get("content")
+                    if text:
+                        yield text
 
     def complete(self, messages: list[dict[str, Any]], max_tokens: int = 1024) -> str:
         return "".join(self.stream(messages, max_tokens=max_tokens))
