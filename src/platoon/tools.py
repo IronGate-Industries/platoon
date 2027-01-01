@@ -261,9 +261,32 @@ class ToolRunner:
         import ctypes
         from ctypes import wintypes
         user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
         matches: list[tuple[int, str]] = []
         callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
         needle = title.casefold()
+
+        def is_requested_process(hwnd) -> bool:
+            # Avoid confusing Notepad++ or another window mentioning Notepad
+            # with the actual Windows Notepad application.
+            if needle != "notepad":
+                return True
+            process_id = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(process_id))
+            process = kernel32.OpenProcess(0x1000, False, process_id.value)
+            if not process:
+                return False
+            try:
+                path_buffer = ctypes.create_unicode_buffer(32768)
+                path_length = wintypes.DWORD(len(path_buffer))
+                if not kernel32.QueryFullProcessImageNameW(
+                    process, 0, path_buffer, ctypes.byref(path_length)
+                ):
+                    return False
+                return Path(path_buffer.value).name.casefold() == "notepad.exe"
+            finally:
+                kernel32.CloseHandle(process)
+
         def visit(hwnd, _lparam):
             if user32.IsWindowVisible(hwnd):
                 length = user32.GetWindowTextLengthW(hwnd)
@@ -271,7 +294,7 @@ class ToolRunner:
                     buffer = ctypes.create_unicode_buffer(length + 1)
                     user32.GetWindowTextW(hwnd, buffer, length + 1)
                     caption = buffer.value
-                    if needle in caption.casefold():
+                    if needle in caption.casefold() and is_requested_process(hwnd):
                         matches.append((int(hwnd), caption))
             return True
         user32.EnumWindows(callback_type(visit), 0)
