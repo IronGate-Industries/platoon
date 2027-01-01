@@ -192,7 +192,7 @@ class Session:
                     self.io.say(f"Live screen view unavailable: {exc}")
 
             def generate(messages):
-                return runtime.complete(messages, max_tokens=self.reply_max_tokens)
+                return runtime.complete(messages, max_tokens=min(self.reply_max_tokens, 1024))
 
             with self.tasks.run(f'Processing "{task[:60]}"', live=False):
                 summary = run_agent(
