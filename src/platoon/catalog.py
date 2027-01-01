@@ -99,15 +99,15 @@ def find_spec(query: str) -> ModelSpec | None:
 
 
 def data_dir() -> Path:
-    """Per-user data directory. SPLATOON_HOME overrides it (used by tests)."""
-    override = os.environ.get("SPLATOON_HOME")
+    """Per-user data directory. PLATOON_HOME overrides it (used by tests)."""
+    override = os.environ.get("PLATOON_HOME")
     if override:
         return Path(override)
     if sys.platform == "win32":
         base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
     else:
         base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
-    return base / "splatoon"
+    return base / "platoon"
 
 
 def models_dir() -> Path:
