@@ -276,7 +276,9 @@ def test_agent_receives_the_live_screen_frame(project):
     seen = []
 
     def generate(messages):
-        seen.append(messages)
+        # Snapshot the prompt at call time; run_agent appends tool/assistant
+        # messages to this same list after generation returns.
+        seen.append([dict(message) for message in messages])
         return "DONE: I can answer without interacting with the desktop."
 
     summary = run_agent(
