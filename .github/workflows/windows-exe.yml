@@ -2,7 +2,9 @@ name: windows-exe
 
 on:
   push:
-    branches: [stage-1-scaffold, main]
+    branches: [stage-1-scaffold, main, 'feature/**']
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 jobs:
