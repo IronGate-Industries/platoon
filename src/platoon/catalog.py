@@ -47,9 +47,8 @@ class ModelSpec:
         return f"{base}/{self.repo}/resolve/main/{filename}"
 
 
-# Official Qwen3-VL 8B Instruct GGUF. The Q4_K_M language model and Q8_0
-# vision projector filenames and approximate sizes are listed by the publisher.
-# Qwen3-VL is Apache-2.0 and supports visual GUI-agent tasks.
+# Official Qwen3-VL Instruct GGUF releases. Each Q4_K_M language model is
+# paired with its matching Q8_0 vision projector. Qwen3-VL is Apache-2.0.
 CATALOG: tuple[ModelSpec, ...] = (
     ModelSpec(
         id="qwen3-vl-2b",
