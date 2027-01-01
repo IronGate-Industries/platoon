@@ -292,6 +292,16 @@ def test_agent_receives_the_live_screen_frame(project):
     assert user_content[1]["image_url"]["url"].startswith("data:image/png;base64,")
 
 
+def test_screen_question_does_not_fall_back_to_project_files(project):
+    tools, _ = runner(project)
+    summary = run_agent(
+        "what do you see on my screen?",
+        lambda messages: '{"tool": "list_files", "args": {"path": "."}}',
+        tools, project, say=lambda s: None,
+        initial_image="data:image/jpeg;base64,ZmFrZQ==",
+    )
+    assert "could not interpret the live screen image" in summary
+
 def test_agent_recovers_from_a_non_tool_reply(project):
     tools, _ = runner(project)
     replies = iter(["hmm, not sure", "DONE: nothing to do"])
