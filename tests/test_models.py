@@ -60,15 +60,16 @@ def test_catalog_ids_are_unique_and_point_at_qwen_repos():
 
 
 def test_find_spec_by_id_and_label_case_insensitive():
-    assert find_spec("QWEN3-8B").id == "qwen3-8b"
-    assert find_spec("qwen2.5-coder 3b (q4_k_m)") is not None
+    assert find_spec("QWEN3-VL-8B").id == "qwen3-vl-8b"
+    assert find_spec("qwen3-vl 8b instruct (q4_k_m + q8_0 vision)") is not None
     assert find_spec("llama-9000") is None
 
 
-def test_split_models_list_every_part():
-    spec = find_spec("qwen2.5-coder-7b")
+def test_vision_model_lists_language_and_projector_files():
+    spec = find_spec("qwen3-vl-8b")
     assert len(spec.files) == 2
-    assert spec.primary_file.endswith("-00001-of-00002.gguf")
+    assert spec.primary_file == "Qwen3VL-8B-Instruct-Q4_K_M.gguf"
+    assert spec.mmproj_file == "mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf"
 
 
 def test_data_dir_honours_override(isolated_home):
@@ -176,7 +177,7 @@ def test_switch_unknown_model_explains():
 def test_switch_to_missing_model_asks_and_downloads_on_yes():
     script = Script("y")
     session, loaded = make_session(script)
-    session.switch(["qwen3-4b"])
+    session.switch(["qwen3-vl-8b"])
 
     assert "hasn't been downloaded" in script.text
     assert session.active.id == "qwen3-4b"
@@ -223,10 +224,11 @@ def test_switch_qwen_cancel_loads_nothing():
 def test_restore_last_model_loads_installed_choice(tmp_path):
     script = Script()
     session, loaded = make_session(script)
-    spec = find_spec("qwen2.5-coder-1.5b")
+    spec = find_spec("qwen3-vl-8b")
     folder = catalog.model_dir(spec)
     folder.mkdir(parents=True)
-    (folder / spec.primary_file).write_bytes(b"x")
+    for model_file in spec.files:
+        (folder / model_file.name).write_bytes(b"x")
 
     from platoon.config import save_config
 
@@ -242,6 +244,6 @@ def test_download_failure_is_reported_and_keeps_no_model():
 
     script = Script("y")
     session, loaded = make_session(script, download_fn=failing)
-    session.switch(["qwen3-8b"])
+    session.switch(["qwen3-vl-8b"])
     assert "Download failed: network error" in script.text
     assert session.runtime is None and loaded == []
