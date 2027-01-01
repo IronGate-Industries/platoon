@@ -147,8 +147,8 @@ class ToolRunner:
     def _pyautogui():
         try:
             import pyautogui
-        except ImportError as exc:
-            raise ToolError('screen control needs pyautogui: pip install -e ".[gui]"') from exc
+        except Exception as exc:  # ImportError, or no display on Linux
+            raise ToolError(f"screen control is not available here: {exc}") from exc
         pyautogui.FAILSAFE = True  # moving the mouse into a screen corner stops the automation
         return pyautogui
 
