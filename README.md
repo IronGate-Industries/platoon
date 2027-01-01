@@ -55,7 +55,7 @@ is saved, so the next start uses it again.
 
 Commands may optionally start with `-` or `/`. Every other line is sent to the agent as a natural-language request.
 
-For every request, Platoon receives a fresh frame of the primary display. It first decides whether computer interaction is actually needed; ordinary questions are answered without taking action. If interaction is needed, it can use mouse clicks, keyboard input, shortcuts, and scrolling, then refresh the screen to verify. Screen capture uses MSS and input uses pynput—PyAutoGUI, pyscreeze, and Pillow are not required. Move the mouse to take control; Shift+Alt+R is the emergency stop. Screen actions still pass through Platoon's permission system.
+For every request, Platoon receives a fresh frame of the primary display. It first decides whether computer interaction is actually needed; ordinary questions are answered without taking action. If interaction is needed, it can move the real mouse pointer, click, drag, type text, press keys, use shortcuts, and scroll, then refresh the screen to verify. Screen capture uses MSS and input uses pynput—PyAutoGUI, pyscreeze, and Pillow are not required. Move the mouse to take control; Shift+Alt+R is the emergency stop. Screen actions still pass through Platoon's permission system.
 
 GitHub tokens are kept in the system keychain when the `keyring` package is available. Otherwise they go in a file in your Platoon data folder, which is readable only by your user account.
 
