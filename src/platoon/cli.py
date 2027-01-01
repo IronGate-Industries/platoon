@@ -1,6 +1,6 @@
 """Command-line entry point.
 
-Commands at the prompt (a leading `/` or `\\` is optional):
+Commands at the prompt (a leading `-`, `/` or `\\` is optional):
   switch                  show the active model
   switch qwen             numbered list of Qwen models; type a number to pick one
   switch <model>          pick a model by id, e.g. `switch qwen3-8b`
@@ -112,7 +112,7 @@ def handle_team(session: Session, workspace: Path, args: list[str]) -> None:
 
 def _normalise(line: str) -> str:
     """Strip a leading `/` or `\\` so `switch`, `/switch` and `\\switch` all work."""
-    return line[1:] if line[:1] in ("/", "\\") else line
+    return line[1:] if line[:1] in ("-", "/", "\\") else line
 
 
 def _chat(session: Session, history: list[dict[str, str]], raw: str) -> None:
@@ -148,6 +148,21 @@ def repl(session: Session, workspace: Path) -> None:
 
         if command in ("quit", "exit", ":q"):
             return
+        if command in ("help", "-h", "--help"):
+            print(
+                "Commands:\\n"
+                "  -help                         show this help\\n"
+                "  -switch                       show the active model\\n"
+                "  -switch qwen                  choose/download a Qwen model\\n"
+                "  -reasoning [low|medium|high]  show or set reasoning amount\\n"
+                "  -permissions [grant 1-4]      show or change permissions\\n"
+                "  -rules                        show the active safety rules\\n"
+                "  -github [login|status|logout] manage GitHub connection\\n"
+                "  -do <task>                    run a desktop/project task\\n"
+                "  -team <n> <task>              run a team task\\n"
+                "  -quit                         exit Platoon"
+            )
+            continue
         if command == "switch":
             session.switch(words[1:])
             continue
