@@ -180,15 +180,15 @@ def test_switch_to_missing_model_asks_and_downloads_on_yes():
     session.switch(["qwen3-vl-8b"])
 
     assert "hasn't been downloaded" in script.text
-    assert session.active.id == "qwen3-4b"
+    assert session.active.id == "qwen3-vl-8b"
     assert isinstance(session.runtime, FakeRuntime)
-    assert loaded == [catalog.model_file(find_spec("qwen3-4b"))]
+    assert loaded == [catalog.model_file(find_spec("qwen3-vl-8b"))]
 
 
 def test_switch_to_missing_model_does_nothing_on_no():
     script = Script("n")
     session, loaded = make_session(script)
-    session.switch(["qwen3-4b"])
+    session.switch(["qwen3-vl-8b"])
 
     assert "Nothing was downloaded" in script.text
     assert session.runtime is None
@@ -196,13 +196,13 @@ def test_switch_to_missing_model_does_nothing_on_no():
 
 
 def test_switch_qwen_numbered_list_then_number_picks_model():
-    script = Script("2", "y")  # pick #2, then confirm the download
+    script = Script("1", "y")  # pick #1, then confirm the download
     session, _ = make_session(script)
     session.switch(["qwen"])
 
     assert "Which one?" in script.text
-    assert f"  2. {CATALOG[1].label}" in script.text
-    assert session.active is CATALOG[1]
+    assert f"  1. {CATALOG[0].label}" in script.text
+    assert session.active is CATALOG[0]
 
 
 def test_switch_qwen_rejects_out_of_range_number():
