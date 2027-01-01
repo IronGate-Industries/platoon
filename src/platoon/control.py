@@ -38,6 +38,7 @@ class Control:
         self.ai_enabled = False  # Platoon may take the mouse and keyboard
         self.stop_requested = False  # set by the escape key until the next run
         self._last_user_move = clock()
+        self._user_interacted = False
         self._ai_busy = False
         self._last_pos: tuple[int, int] | None = None
 
@@ -49,11 +50,12 @@ class Control:
             self.stop_requested = False
             self.owner = Owner.USER
             self._last_user_move = self._clock()
+            self._user_interacted = False
 
     def request_control(self) -> None:
         """Take control only after the agent has decided a desktop action is needed."""
         with self._lock:
-            if self.ai_enabled and not self.stop_requested:
+            if self.ai_enabled and not self.stop_requested and not self._user_interacted:
                 self.owner = Owner.AI
                 self._last_user_move = self._clock()
 
@@ -76,6 +78,7 @@ class Control:
             if self._ai_busy:
                 return
             self._last_user_move = self._clock()
+            self._user_interacted = True
             if self.ai_enabled:
                 self.owner = Owner.USER
 
