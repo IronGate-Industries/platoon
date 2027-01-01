@@ -160,7 +160,7 @@ def test_screen_tools_report_a_missing_mss(tmp_path, monkeypatch):
     control, _ = make_control()
     control.enable_ai()
     tools, seen = _runner(tmp_path, control)
-    result = tools.call("screenshot", {})
+    result = tools.call("live_view", {})
     assert "could not capture the live screen" in result
     assert seen == []  # the screen tier is inside the project tier, so no prompt
 
