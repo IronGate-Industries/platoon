@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
+from typing import Any
 from pathlib import Path
 
 from platoon.tools import ToolRunner
@@ -21,6 +22,7 @@ write_file     {"path": "src/app.py", "content": "…"}   create or overwrite a 
 list_files     {"path": "."}                          list a folder in the project
 run_command    {"command": "pytest -q"}               run a shell command in the project folder
 open_url       {"url": "https://example.com"}         open a web page in the browser
+screenshot     {}                                   inspect the current desktop (image returned to you)
 screen_size    {}                                   the screen size, for example 1920x1080
 click         {"x": 500, "y": 300, "button": "left"}
 type_text     {"text": "hello"}                    type text where the cursor is
@@ -39,6 +41,10 @@ MAX_STEPS = 8
 def system_prompt(workspace: Path) -> str:
     return (
         f"You are Platoon's coding agent. The project folder is {workspace}.\n"
+        "You can operate any visible desktop application, not just a browser. For visual tasks, call screenshot first, "
+        "use the screenshot to identify controls, then click/type/press keys and take another screenshot to verify. "
+        "Coordinates are pixels from the top-left of the screenshot. Never claim success before checking the result. "
+        "Do not send messages, delete data, or make purchases without explicit user authorization.\n"
         "To use a tool, reply with ONLY one JSON object, for example:\n"
         '{"tool": "read_file", "args": {"path": "README.md"}}\n'
         "Tools:\n" + TOOL_HELP +
@@ -66,7 +72,7 @@ def parse_reply(text: str):
 
 def run_agent(
     task: str,
-    generate: Callable[[list[dict[str, str]]], str],
+    generate: Callable[[list[dict[str, Any]]], str],
     tools: ToolRunner,
     workspace: Path,
     say: Callable[[str], None],
@@ -95,5 +101,14 @@ def run_agent(
         _, name, args = kind
         say(f"  [{step}] {name} {json.dumps(args, ensure_ascii=False)[:120]}")
         result = tools.call(name, args)
-        messages.append({"role": "user", "content": f"TOOL RESULT ({name}):\n{result}"})
+        if name == "screenshot" and result.startswith("data:image/"):
+            messages.append({
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "TOOL RESULT (screenshot): current desktop screenshot."},
+                    {"type": "image_url", "image_url": {"url": result}},
+                ],
+            })
+        else:
+            messages.append({"role": "user", "content": f"TOOL RESULT ({name}):\\n{result}"})
     return f"stopped after {max_steps} steps without finishing"
