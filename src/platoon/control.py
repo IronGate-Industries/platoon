@@ -96,7 +96,7 @@ class Control:
     def tick(self) -> None:
         """Hand control back to Platoon after the idle period with no user movement."""
         with self._lock:
-            if self.ai_enabled and self.owner is Owner.USER:
+            if self.ai_enabled and self.owner is Owner.USER and self._user_interacted:
                 if self._clock() - self._last_user_move >= self._idle:
                     self.owner = Owner.AI
 
