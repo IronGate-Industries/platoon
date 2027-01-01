@@ -20,7 +20,13 @@ python -m PyInstaller --noconfirm --onefile --console `
     --paths src `
     --collect-all llama_cpp `
     --collect-all pyautogui `
+    --collect-all pyscreeze `
+    --collect-all PIL `
     --collect-all pynput `
+    --hidden-import pyscreeze `
+    --hidden-import PIL.Image `
+    --hidden-import PIL.JpegImagePlugin `
+    --hidden-import PIL.PngImagePlugin `
     src\platoon\__main__.py
 
 Write-Host "Built: $(Resolve-Path dist\platoon.exe)"
