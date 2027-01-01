@@ -42,9 +42,12 @@ MAX_STEPS = 24
 def system_prompt(workspace: Path) -> str:
     return (
         f"You are Platoon's coding agent. The project folder is {workspace}.\n"
-        "You can operate any visible desktop application, not just a browser. For visual tasks, call screenshot first, "
-        "use the screenshot to identify controls, then click/type/press keys and take another screenshot to verify. "
-        "Coordinates are pixels from the top-left of the screenshot. Never claim success before checking the result. "
+        "You can operate any visible desktop application, not just a browser. For EVERY request, first internally "
+        "assess whether using the computer is actually necessary. Do not use tools merely because they are available. "
+        "If the request can be answered or completed without interacting with the computer, answer directly with DONE. "
+        "If computer interaction is necessary, use the current live screen image when available, then use tools and "
+        "verify the result with a fresh screenshot after actions. Coordinates are pixels from the top-left of the image. "
+        "Never claim success before checking the result. "
         "Do not send messages, delete data, or make purchases without explicit user authorization.\n"
         "To use a tool, reply with ONLY one JSON object, for example:\n"
         '{"tool": "read_file", "args": {"path": "README.md"}}\n'
@@ -79,10 +82,17 @@ def run_agent(
     say: Callable[[str], None],
     max_steps: int = MAX_STEPS,
     should_stop: Callable[[], bool] | None = None,
+    initial_image: str | None = None,
 ) -> str:
+    user_content: Any = task
+    if initial_image and initial_image.startswith("data:image/"):
+        user_content = [
+            {"type": "text", "text": task + "\\n\\nCURRENT LIVE SCREEN VIEW (use only if relevant):"},
+            {"type": "image_url", "image_url": {"url": initial_image}},
+        ]
     messages = [
         {"role": "system", "content": system_prompt(workspace)},
-        {"role": "user", "content": task},
+        {"role": "user", "content": user_content},
     ]
     for step in range(1, max_steps + 1):
         if should_stop and should_stop():
