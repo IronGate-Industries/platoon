@@ -22,6 +22,7 @@ import sys
 from pathlib import Path
 
 from platoon import __version__
+from platoon.bus import Message
 from platoon.model import ModelConfig, ModelRuntime
 from platoon.planner import Planner, Subtask
 from platoon.session import IO, Session
