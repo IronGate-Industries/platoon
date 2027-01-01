@@ -268,7 +268,7 @@ def test_agent_reads_a_file_then_finishes(project):
     summary = run_agent("what is the answer?", generate, tools, project, say=lines.append)
     assert summary == "read the notes"
     assert any("the answer is 42" in m["content"] for m in seen[-1])
-    assert lines and "read_file" in lines[0]
+    assert lines == []  # Per-tool scanning/debug output is intentionally disabled.
 
 
 def test_agent_receives_the_live_screen_frame(project):
