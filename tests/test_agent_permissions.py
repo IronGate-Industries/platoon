@@ -362,7 +362,6 @@ def test_notepad_java_request_checks_for_existing_window_before_launch(project):
 
     replies = [
         "DONE: YES - the Windows Run dialog is open.",
-        "DONE: YES - the Run input contains notepad.",
         "DONE: YES - a Notepad editing window is visible.",
         "DONE: YES - the Java source is visible.",
     ]
@@ -372,13 +371,13 @@ def test_notepad_java_request_checks_for_existing_window_before_launch(project):
         lambda messages: replies.pop(0), tools, project, say=lambda s: None,
     )
     assert [name for name, _ in tools.calls] == [
-        "find_window", "hotkey", "live_view", "type_text", "live_view",
-        "press_key", "find_window", "live_view", "type_text", "live_view",
+        "find_window", "hotkey", "live_view", "type_text", "press_key",
+        "find_window", "live_view", "type_text", "live_view",
     ]
     assert tools.calls[0] == ("find_window", {"title": "Notepad"})
     assert tools.calls[1] == ("hotkey", {"keys": ["win", "r"]})
     assert tools.calls[3] == ("type_text", {"text": "notepad"})
-    assert "System.out.println" in tools.calls[8][1]["text"]
+    assert "System.out.println" in tools.calls[7][1]["text"]
     assert "Java Hello World program entered" in result
 
 
@@ -408,4 +407,70 @@ def test_notepad_java_request_reuses_existing_window_without_run_dialog(project)
         "find_window", "live_view", "type_text", "live_view",
     ]
     assert not any(name == "hotkey" for name, _ in tools.calls)
+    assert "Java Hello World program entered" in result
+
+
+def test_notepad_launch_falls_back_through_methods_and_retries_three_times(project, monkeypatch):
+    import platoon.agent as agent_module
+
+    monkeypatch.setattr(agent_module.time, "sleep", lambda *_: None)
+
+    class FakeTools:
+        def __init__(self):
+            self.calls = []
+            self.notepad_open = False
+            self.shell_searches = {"powershell": 0, "cmd": 0}
+            self.shell_focus_checks = {"PowerShell": 0, "Command Prompt": 0}
+            self.commands = []
+
+        def call(self, name, args):
+            self.calls.append((name, args))
+            if name == "live_view":
+                return "data:image/jpeg;base64,ZmFrZQ=="
+            if name == "find_window":
+                title = args["title"]
+                if title == "Notepad":
+                    return "FOUND_FOCUSED: Untitled - Notepad" if self.notepad_open else "NOT_OPEN"
+                if title in self.shell_focus_checks:
+                    self.shell_focus_checks[title] += 1
+                    # PowerShell never opens; Command Prompt succeeds on try 3.
+                    if title == "Command Prompt" and self.shell_focus_checks[title] == 3:
+                        return "FOUND_FOCUSED: Command Prompt"
+                    return "NOT_OPEN"
+            if name == "type_text":
+                self.commands.append(args["text"])
+            if name == "press_key" and args["key"] == "enter":
+                if self.commands and self.commands[-1] == "start notepad":
+                    self.notepad_open = True
+            if name == "hotkey" and args["keys"] == ["win", "s"]:
+                pass
+            return "ok"
+
+    tools = FakeTools()
+
+    def generate(messages):
+        prompt = messages[-1]["content"]
+        if isinstance(prompt, list):
+            question = prompt[0]["text"]
+            if "Run dialog" in question or "Start/Search" in question:
+                # Run and Start-menu checks fail on all three attempts;
+                # shell-launch searches are allowed to proceed.
+                if "Run dialog" in question or not hasattr(generate, "search_count"):
+                    generate.search_count = getattr(generate, "search_count", 0) + 1
+                    return "DONE: NO - the requested dialog is not visible"
+                generate.search_count += 1
+                return "DONE: YES - Windows Search is visible"
+            return "DONE: YES - Notepad and the source are visible"
+        return "DONE: YES"
+
+    result = run_agent(
+        'Open Notepad and make a program written in java that prints "Hello World"',
+        generate, tools, project, say=lambda s: None,
+    )
+
+    assert tools.calls.count(("hotkey", {"keys": ["win", "r"]})) == 3
+    # Three Start-menu attempts, then three PowerShell attempts, then three CMD attempts.
+    assert tools.calls.count(("hotkey", {"keys": ["win", "s"]})) == 9
+    assert tools.shell_focus_checks == {"PowerShell": 3, "Command Prompt": 3}
+    assert "start notepad" in tools.commands
     assert "Java Hello World program entered" in result
