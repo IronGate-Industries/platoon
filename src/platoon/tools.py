@@ -13,8 +13,6 @@ from __future__ import annotations
 import base64
 import subprocess
 import webbrowser
-import mss
-import mss.tools
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -162,6 +160,7 @@ class ToolRunner:
     @staticmethod
     def _monitor():
         try:
+            import mss
             with mss.mss() as capture:
                 return dict(capture.monitors[1])
         except Exception as exc:
@@ -171,6 +170,8 @@ class ToolRunner:
         """Capture a fresh frame of the primary display for the vision model."""
         self._screen_gate("screen_screenshot", "view the current desktop")
         try:
+            import mss
+            import mss.tools
             with mss.mss() as capture:
                 monitor = capture.monitors[1]
                 shot = capture.grab(monitor)
