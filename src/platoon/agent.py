@@ -23,7 +23,7 @@ write_file     {"path": "src/app.py", "content": "…"}   create or overwrite a 
 list_files     {"path": "."}                          list a folder in the project
 run_command    {"command": "pytest -q"}               run a shell command in the project folder
 open_url       {"url": "https://example.com"}         open a web page in the browser
-screenshot     {}                                   capture a fresh frame of the primary display
+live_view     {}                                   capture a fresh frame of the primary display
 screen_size    {}                                   the screen size, for example 1920x1080
 click         {"x": 500, "y": 300, "button": "left"}
 move_mouse    {"x": 500, "y": 300}             move the real mouse pointer
@@ -40,9 +40,9 @@ github_merge   {"number": 12}                         merge a pull request
 """
 
 MAX_STEPS = 8
-DESKTOP_TOOLS = {"screenshot", "screen_size", "find_window", "click", "move_mouse", "drag", "type_text", "press_key", "hotkey", "scroll"}
+DESKTOP_TOOLS = {"live_view", "screen_size", "find_window", "click", "move_mouse", "drag", "type_text", "press_key", "hotkey", "scroll"}
 DESKTOP_TOOL_HELP = """\
-screenshot     {}                                      get the newest frame from the live desktop feed
+live_view     {}                                      get the newest frame from the live desktop feed
 find_window    {"title": "Notepad"}                    find and focus an existing window by title
 screen_size    {}                                      read desktop dimensions
 click          {"x": 500, "y": 300, "button": "left"}   click at image coordinates
@@ -69,9 +69,9 @@ def system_prompt(workspace: Path, *, screen_inspection: bool = False, desktop_t
         return (
             f"You are Platoon, a desktop automation assistant. The project folder is {workspace}.\n"
             "The user explicitly asked you to operate a desktop application. Use desktop tools only; never inspect project files or use GitHub tools. "
-            "Use only screenshot, screen_size, find_window, click, move_mouse, drag, type_text, press_key, hotkey, and scroll. "
+            "Use only live_view, screen_size, find_window, click, move_mouse, drag, type_text, press_key, hotkey, and scroll. "
             "Before opening any named app, call find_window with its title. If it returns FOUND_FOCUSED, reuse that window; if NOT_FOUND, open it with Win+R, type its name, and press Enter. If it returns FOUND_NOT_FOCUSED, stop without typing. "
-            "The desktop view is continuously refreshed in the background; screenshot returns the newest frame. After opening an app, inspect the live frame before typing. To enter code, send the complete code in one type_text call, then inspect a newer frame to verify. "
+            "The desktop view is continuously refreshed in the background; live_view returns the newest frame. After opening an app, inspect the live frame before typing. To enter code, send the complete code in one type_text call, then inspect a newer frame to verify. "
             "Use one JSON tool call per reply. When verified complete, reply DONE: with a short confirmation.\n"
             "Tools:\n" + DESKTOP_TOOL_HELP
         )
@@ -85,7 +85,7 @@ def system_prompt(workspace: Path, *, screen_inspection: bool = False, desktop_t
         "If no image is supplied, say that screen viewing is unavailable rather than guessing or inspecting project files. "
         "If the request can be answered or completed without interacting with the computer, answer directly with DONE. "
         "If computer interaction is necessary, use the current live screen image when available, then use tools and "
-        "verify the result with a fresh screenshot after actions. Coordinates are pixels from the top-left of the image. "
+        "verify the result with a fresh live_view after actions. Coordinates are pixels from the top-left of the image. "
         "Never claim success before checking the result. "
         "Do not send messages, delete data, or make purchases without explicit user authorization.\n"
         "To use a tool, reply with ONLY one JSON object, for example:\n"
@@ -147,7 +147,7 @@ def run_agent(
         def capture() -> str:
             if stopped():
                 return ""
-            return tools.call("screenshot", {})
+            return tools.call("live_view", {})
 
         def verify_screen(question: str) -> tuple[bool, str]:
             frame = capture()
@@ -250,7 +250,7 @@ def run_agent(
         # A screen-inspection request is a vision question, not an agent task.
         # Accept ordinary prose as the final answer and never enter the tool
         # protocol loop: malformed output previously caused repeated prompts
-        # and screenshot captures instead of describing the image.
+        # and live_view captures instead of describing the image.
         if screen_inspection:
             if kind[0] == "done":
                 return kind[1]
@@ -280,7 +280,7 @@ def run_agent(
         if name in {"click", "move_mouse", "drag", "type_text", "press_key", "hotkey", "scroll"}:
             # Always feed the model a fresh frame after desktop input so it can
             # verify what changed before deciding on its next step.
-            refreshed = tools.call("screenshot", {})
+            refreshed = tools.call("live_view", {})
             if refreshed.startswith("data:image/"):
                 messages.append({
                     "role": "user",
@@ -290,11 +290,11 @@ def run_agent(
                     ],
                 })
                 continue
-        if name == "screenshot" and result.startswith("data:image/"):
+        if name == "live_view" and result.startswith("data:image/"):
             messages.append({
                 "role": "user",
                 "content": [
-                    {"type": "text", "text": "TOOL RESULT (screenshot): current desktop screenshot."},
+                    {"type": "text", "text": "TOOL RESULT (live_view): current desktop live_view."},
                     {"type": "image_url", "image_url": {"url": result}},
                 ],
             })
