@@ -40,9 +40,10 @@ github_merge   {"number": 12}                         merge a pull request
 """
 
 MAX_STEPS = 8
-DESKTOP_TOOLS = {"screenshot", "screen_size", "click", "move_mouse", "drag", "type_text", "press_key", "hotkey", "scroll"}
+DESKTOP_TOOLS = {"screenshot", "screen_size", "find_window", "click", "move_mouse", "drag", "type_text", "press_key", "hotkey", "scroll"}
 DESKTOP_TOOL_HELP = """\
-screenshot     {}                                      capture the current desktop
+screenshot     {}                                      get the newest frame from the live desktop feed
+find_window    {"title": "Notepad"}                    find and focus an existing window by title
 screen_size    {}                                      read desktop dimensions
 click          {"x": 500, "y": 300, "button": "left"}   click at image coordinates
 move_mouse     {"x": 500, "y": 300}                    move the real pointer
@@ -153,7 +154,7 @@ def run_agent(
                 return False, frame or "stopped by you"
             check = parse_reply(generate([
                 {"role": "system", "content": (
-                    "You are verifying a Windows desktop screenshot. Answer only in this format: "
+                    "You are verifying the current live Windows desktop frame. Answer only in this format: "
                     "DONE: YES - <brief visible evidence> or DONE: NO - <what is actually visible>. "
                     "Never request tools or suggest actions."
                 )},
@@ -163,41 +164,57 @@ def run_agent(
                 ]},
             ]))
             if check[0] != "done":
-                return False, "the screenshot could not be verified"
+                return False, "the live view could not be verified"
             answer = check[1].strip()
             return answer.upper().startswith("YES"), answer
 
         if stopped():
             return "stopped by you (Shift+Alt+R)"
-        result = tools.call("hotkey", {"keys": ["win", "r"]})
-        if result.startswith(("error:", "denied:")):
-            return f"could not open the Windows Run dialog: {result}"
-        time.sleep(0.5)
-        run_ok, run_evidence = verify_screen(
-            "Is the Windows Run dialog visibly open and focused, ready for a command? "
-            "Answer YES only if the Run dialog is clearly visible."
-        )
-        if not run_ok:
-            return f"I stopped before typing because the Windows Run dialog was not verified: {run_evidence}"
 
-        if stopped():
-            return "stopped by you (Shift+Alt+R)"
-        result = tools.call("type_text", {"text": "notepad"})
-        if result.startswith(("error:", "denied:")):
-            return f"could not enter Notepad in the Run dialog: {result}"
-        typed_ok, typed_evidence = verify_screen(
-            "Does the Windows Run dialog visibly contain the command 'notepad'? "
-            "Answer YES only if that exact command is visible in the Run input."
-        )
-        if not typed_ok:
-            return f"I stopped because I could not verify the Notepad command in Run: {typed_evidence}"
+        # First inspect the real window list. Reuse an existing Notepad window
+        # rather than blindly sending a second launch command.
+        window = tools.call("find_window", {"title": "Notepad"})
+        if window.startswith(("error:", "denied:")):
+            return f"could not check whether Notepad is open: {window}"
+        if window.startswith("FOUND_NOT_FOCUSED:"):
+            return (
+                "Notepad is already open, but Windows did not allow Platoon to focus it. "
+                "No keystrokes were sent; bring Notepad to the foreground and try again."
+            )
+        if window == "NOT_FOUND":
+            result = tools.call("hotkey", {"keys": ["win", "r"]})
+            if result.startswith(("error:", "denied:")):
+                return f"could not open the Windows Run dialog: {result}"
+            time.sleep(0.5)
+            run_ok, run_evidence = verify_screen(
+                "Is the Windows Run dialog visibly open and focused, ready for a command? "
+                "Answer YES only if the Run dialog is clearly visible."
+            )
+            if not run_ok:
+                return f"I stopped before typing because the Windows Run dialog was not verified: {run_evidence}"
 
-        if stopped():
-            return "stopped by you (Shift+Alt+R)"
-        result = tools.call("press_key", {"key": "enter"})
-        if result.startswith(("error:", "denied:")):
-            return f"could not launch Notepad: {result}"
-        time.sleep(1.2)
+            if stopped():
+                return "stopped by you (Shift+Alt+R)"
+            result = tools.call("type_text", {"text": "notepad"})
+            if result.startswith(("error:", "denied:")):
+                return f"could not enter Notepad in the Run dialog: {result}"
+            typed_ok, typed_evidence = verify_screen(
+                "Does the Windows Run dialog visibly contain the command 'notepad'? "
+                "Answer YES only if that exact command is visible in the Run input."
+            )
+            if not typed_ok:
+                return f"I stopped because I could not verify the Notepad command in Run: {typed_evidence}"
+
+            if stopped():
+                return "stopped by you (Shift+Alt+R)"
+            result = tools.call("press_key", {"key": "enter"})
+            if result.startswith(("error:", "denied:")):
+                return f"could not launch Notepad: {result}"
+            time.sleep(1.2)
+            window = tools.call("find_window", {"title": "Notepad"})
+            if not window.startswith("FOUND_FOCUSED:"):
+                return f"Notepad did not open and take focus: {window}"
+
         app_ok, app_evidence = verify_screen(
             "Is a Notepad editing window visibly open and focused? "
             "Answer YES only if Notepad's text-editing area is visible."
@@ -209,25 +226,15 @@ def run_agent(
             return "stopped by you (Shift+Alt+R)"
         result = tools.call("type_text", {"text": source})
         if result.startswith(("error:", "denied:")):
-            return f"Notepad opened, but I could not enter the Java program: {result}"
-        frame = tools.call("screenshot", {})
-        if frame.startswith("data:image/"):
-            messages = [
-                {"role": "system", "content": (
-                    f"You are Platoon. Inspect only the supplied screenshot. "
-                    f"Reply DONE: Java program is visible only if the source is actually visible. "
-                    f"Otherwise briefly report what is missing. Project folder: {workspace}."
-                )},
-                {"role": "user", "content": [
-                    {"type": "text", "text": "Verify that Notepad contains the Java Hello World program."},
-                    {"type": "image_url", "image_url": {"url": frame}},
-                ]},
-            ]
-            verification = parse_reply(generate(messages))
-            if verification[0] == "done":
-                return verification[1]
-            return "I entered the Java Hello World program in Notepad and captured a verification screenshot, but visual confirmation was inconclusive."
-        return f"I entered the Java Hello World program, but could not capture a verification screenshot: {frame}"
+            return f"Notepad is open, but I could not enter the Java program: {result}"
+        verified, evidence = verify_screen(
+            "Does the visible Notepad editing area contain this complete Java Hello World source: "
+            "public class Main, a main method, and System.out.println(\"Hello World\")? "
+            "Answer YES only if the code is visibly present."
+        )
+        if verified:
+            return f"Java Hello World program entered in Notepad. {evidence}"
+        return f"I entered the program, but the live desktop view did not confirm it: {evidence}"
 
     messages = [
         {"role": "system", "content": system_prompt(workspace, screen_inspection=screen_inspection, desktop_task=desktop_task)},
