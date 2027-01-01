@@ -315,7 +315,7 @@ class ToolRunner:
             return True
         user32.EnumWindows(callback_type(visit), 0)
         if not matches:
-            return "NOT_FOUND"
+            return "NOT_OPEN"
         hwnd, caption = matches[0]
         user32.ShowWindow(hwnd, 9)
         user32.SetForegroundWindow(hwnd)
