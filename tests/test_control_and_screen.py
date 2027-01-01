@@ -1,0 +1,159 @@
+"""Tests for screen control handoff, the escape key, and the screen tool gates.
+
+No display, mouse or keyboard is used: the clock is fake and pyautogui is never
+imported. SPDX-License-Identifier: GPL-3.0-or-later
+"""
+
+import sys
+
+import pytest
+
+from platoon.control import Control, Owner
+from platoon.permissions import Decision, Permissions, Tier
+from platoon.rules import load_rules
+from platoon.tools import ToolRunner
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+
+@pytest.fixture(autouse=True)
+def isolated_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("PLATOON_HOME", str(tmp_path / "home"))
+    monkeypatch.setitem(sys.modules, "keyring", None)
+    return tmp_path / "home"
+
+
+def make_control():
+    clock = FakeClock()
+    return Control(clock=clock), clock
+
+
+def test_ai_has_control_after_enable_and_user_movement_takes_it():
+    control, clock = make_control()
+    control.enable_ai()
+    assert control.owner is Owner.AI and control.may_act()
+    control.user_moved()
+    assert control.owner is Owner.USER and not control.may_act()
+
+
+def test_control_returns_to_ai_after_fifteen_idle_seconds():
+    control, clock = make_control()
+    control.enable_ai()
+    control.user_moved()
+    clock.now = 14.9
+    control.tick()
+    assert control.owner is Owner.USER
+    clock.now = 15.0
+    control.tick()
+    assert control.owner is Owner.AI
+
+
+def test_user_movement_restarts_the_idle_count():
+    control, clock = make_control()
+    control.enable_ai()
+    control.user_moved()
+    clock.now = 10.0
+    control.user_moved()  # still moving at 10 s
+    clock.now = 20.0  # only 10 s since the last movement
+    control.tick()
+    assert control.owner is Owner.USER
+
+
+def test_platform_own_movements_are_not_mistaken_for_the_user():
+    control, clock = make_control()
+    control.enable_ai()
+    control.note_position((100, 100))
+    with control.ai_action():
+        control.note_position((400, 400))  # Platoon moved the mouse
+    control.note_position((400, 400))  # no change since then
+    assert control.owner is Owner.AI
+
+
+def test_real_user_movement_is_detected():
+    control, clock = make_control()
+    control.enable_ai()
+    control.note_position((100, 100))
+    control.note_position((250, 90))  # outside any AI action
+    assert control.owner is Owner.USER
+
+
+def test_escape_stops_and_gives_control_to_user():
+    control, clock = make_control()
+    control.enable_ai()
+    control.escape()
+    assert control.owner is Owner.USER
+    assert control.stop_requested
+    assert not control.may_act()
+    clock.now = 100.0
+    control.tick()  # idle time does not hand control back after an escape
+    assert control.owner is Owner.USER
+
+
+def test_enable_ai_again_clears_the_stop():
+    control, _ = make_control()
+    control.escape()
+    control.enable_ai()
+    assert control.may_act() and not control.stop_requested
+
+
+def test_status_text_names_the_owner():
+    control, _ = make_control()
+    control.enable_ai()
+    assert "Platoon is in control" in control.status
+    control.user_moved()
+    assert "You are in control" in control.status
+
+
+def _runner(project, control, decision=Decision.ALLOW_ONCE):
+    seen = []
+
+    def approver(req):
+        seen.append(req)
+        return decision
+
+    perms = Permissions(Tier.PROJECT, approver=approver)
+    return ToolRunner(project, perms, load_rules(), control=control), seen
+
+
+def test_screen_tools_refuse_when_user_has_control(tmp_path):
+    control, _ = make_control()
+    control.enable_ai()
+    control.user_moved()
+    tools, _ = _runner(tmp_path, control)
+    assert "you have control right now" in tools.call("click", {"x": 1, "y": 2})
+
+
+def test_screen_tools_need_a_control_object(tmp_path):
+    tools, _ = _runner(tmp_path, None)
+    assert "not available in this session" in tools.call("screen_size", {})
+
+
+def test_screen_tools_say_what_is_missing_without_pyautogui(tmp_path, monkeypatch):
+    monkeypatch.setitem(sys.modules, "pyautogui", None)  # makes `import pyautogui` fail
+    control, _ = make_control()
+    control.enable_ai()
+    tools, seen = _runner(tmp_path, control)
+    result = tools.call("screen_size", {})
+    assert "needs pyautogui" in result
+    assert seen == []  # the screen tier is inside the project tier, so no prompt
+
+
+def test_press_key_rejects_combinations_and_unlisted_keys(tmp_path):
+    control, _ = make_control()
+    control.enable_ai()
+    tools, _ = _runner(tmp_path, control)
+    assert "not allowed" in tools.call("press_key", {"key": "win+r"})
+    assert "not allowed" in tools.call("press_key", {"key": "f4"})
+
+
+def test_click_rejects_unknown_button(tmp_path):
+    control, _ = make_control()
+    control.enable_ai()
+    tools, _ = _runner(tmp_path, control)
+    assert "button must be" in tools.call("click", {"x": 1, "y": 1, "button": "turbo"})

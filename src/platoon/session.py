@@ -26,7 +26,9 @@ from platoon.reasoning import (
     max_tokens,
     thinking_directive,
 )
+from platoon import ui
 from platoon.agent import run_agent
+from platoon.control import Control, Watcher
 from platoon.permissions import Decision, Permissions, Request, Tier
 from platoon.rules import load_rules, rules_path
 from platoon.tasks import Tasks
@@ -61,6 +63,7 @@ class Session:
     ) -> None:
         self.io = io
         self.workspace = (workspace or Path.cwd()).resolve()
+        self.control = Control()
         self._loader = loader
         self._download = download_fn
         self.tasks = tasks or Tasks(io.write, interactive=False)
@@ -165,20 +168,47 @@ class Session:
             self.io.say('usage: do <task>  (for example: do "add a test for the parser")')
             return
         rules = load_rules()
-        perms = Permissions(self._load_granted(), approver=self._ask_approval)
-        tools = ToolRunner(self.workspace, perms, rules)
+        granted = self._load_granted()
+        approver = ui.ask_gui if ui.gui_available() else self._ask_approval
+        perms = Permissions(granted, approver=approver)
+        tools = ToolRunner(self.workspace, perms, rules, control=self.control)
         runtime = self.runtime
 
-        def generate(messages):
-            return runtime.complete(messages, max_tokens=self.reply_max_tokens)
-
+        banner = watcher = None
+        self.control.enable_ai()
         try:
+            if granted >= Tier.SCREEN:
+                banner = ui.Banner(self.control)
+                banner.start()
+                watcher = self._start_watcher()
+
+            def generate(messages):
+                return runtime.complete(messages, max_tokens=self.reply_max_tokens)
+
             with self.tasks.run(f'Working on "{task[:60]}"', live=False):
-                summary = run_agent(task, generate, tools, self.workspace, self.io.say)
+                summary = run_agent(
+                    task, generate, tools, self.workspace, self.io.say,
+                    should_stop=lambda: self.control.stop_requested,
+                )
         except Exception as exc:
             self.io.say(f"The agent stopped: {exc}")
             return
+        finally:
+            self.control.disable_ai()
+            if watcher is not None:
+                watcher.stop()
+            if banner is not None:
+                banner.stop()
         self.io.say(f"Result: {summary}")
+
+    def _start_watcher(self) -> Watcher | None:
+        try:
+            import pyautogui
+        except ImportError:
+            return None  # screen tools will say what is missing when used
+        watcher = Watcher(self.control, position=lambda: tuple(pyautogui.position()))
+        watcher.start()
+        return watcher
 
     # ---- GitHub command -------------------------------------------------
 
