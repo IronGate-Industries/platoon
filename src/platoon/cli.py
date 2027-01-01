@@ -151,6 +151,15 @@ def repl(session: Session, workspace: Path) -> None:
         if command == "switch":
             session.switch(words[1:])
             continue
+        if command == "do":
+            session.agent_command(line[len(command):].strip())
+            continue
+        if command == "permissions":
+            session.permissions_command(words[1:])
+            continue
+        if command == "rules":
+            session.rules_command()
+            continue
         if command == "github":
             session.github_command(words[1:])
             continue
@@ -184,7 +193,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.flush()
 
     io = IO(write=write, ask=input)
-    session = Session(io, loader=_make_loader(args), tasks=Tasks(write))
+    session = Session(io, loader=_make_loader(args), tasks=Tasks(write), workspace=workspace)
 
     if args.model:
         if not args.model.is_file():
