@@ -1,10 +1,15 @@
 """Command-line entry point.
 
 Commands at the prompt (a leading `/` or `\\` is optional):
-  switch              show the active model
-  switch qwen         numbered list of Qwen models; type a number to pick one
-  switch <model>      pick a model by id, e.g. `switch qwen3-8b`
-  team <n> "<task>"   run the Planner over an n-agent team
+  switch                  show the active model
+  switch qwen             numbered list of Qwen models; type a number to pick one
+  switch <model>          pick a model by id, e.g. `switch qwen3-8b`
+  github login|status|logout
+                          connect Splatoon to GitHub with a personal access token
+  reasoning [low|medium|high]
+                          show or set how much the model may write per reply
+  team <n> "<task>"       run the Planner over an n-agent team
+  quit
 
 SPDX-License-Identifier: GPL-3.0-or-later
 """
@@ -21,6 +26,7 @@ from splatoon.bus import Message
 from splatoon.model import ModelConfig, ModelRuntime
 from splatoon.planner import Planner, Subtask
 from splatoon.session import IO, Session
+from splatoon.tasks import Tasks
 
 SYSTEM_PROMPT = "You are Splatoon, a careful local coding assistant."
 
@@ -55,9 +61,9 @@ def _make_loader(args: argparse.Namespace):
     return load
 
 
-def _stream_to_terminal(runtime, messages: list[dict[str, str]]) -> str:
+def _stream_to_terminal(runtime, messages: list[dict[str, str]], max_tokens: int) -> str:
     parts: list[str] = []
-    for chunk in runtime.stream(messages, max_tokens=2048):
+    for chunk in runtime.stream(messages, max_tokens=max_tokens):
         sys.stdout.write(chunk)
         sys.stdout.flush()
         parts.append(chunk)
@@ -69,6 +75,10 @@ def _stub_agent_turn(sub: Subtask, inbox: list[Message]) -> list[tuple[str, str,
     """Stage 1 placeholder: agents acknowledge and stop. Stage 2 replaces this
     with model-driven turns that use read_file / write_file / run_command."""
     return []
+
+
+def _short(text: str, limit: int = 60) -> str:
+    return text if len(text) <= limit else text[: limit - 1] + "..."
 
 
 def handle_team(session: Session, workspace: Path, args: list[str]) -> None:
@@ -84,10 +94,16 @@ def handle_team(session: Session, workspace: Path, args: list[str]) -> None:
         return
     task = " ".join(args[1:])
     planner = Planner(session.runtime, workspace)
-    plan = planner.plan(task, n)
-    for sub in plan:
-        print(f"[{sub.agent}] {sub.role}: {', '.join(sub.files) or '(no files)'}")
-    state = planner.run_team(task, n, _stub_agent_turn, plan=plan)
+    try:
+        with session.tasks.run(f'Planning a team of {n} for "{_short(task)}"', live=True):
+            plan = planner.plan(task, n)
+        for sub in plan:
+            print(f"[{sub.agent}] {sub.role}: {', '.join(sub.files) or '(no files)'}")
+        with session.tasks.run(f"Running {n} agents", live=True):
+            state = planner.run_team(task, n, _stub_agent_turn, plan=plan)
+    except Exception as exc:
+        print(f"team stopped: {exc}")
+        return
     print(
         f"state written to {workspace / '.team-state.json'} "
         f"({len(state.file_locks)} file locks, {len(state.open_questions)} open questions)"
@@ -99,9 +115,25 @@ def _normalise(line: str) -> str:
     return line[1:] if line[:1] in ("/", "\\") else line
 
 
+def _chat(session: Session, history: list[dict[str, str]], raw: str) -> None:
+    history.append({"role": "user", "content": raw})
+    messages = session.prepare_messages(history)
+    try:
+        with session.tasks.run(f"Answering (reasoning amount: {session.reasoning})"):
+            reply = _stream_to_terminal(session.runtime, messages, session.reply_max_tokens)
+    except Exception as exc:
+        print(f"reply stopped: {exc}")
+        history.pop()  # drop the unanswered question so the next turn starts clean
+        return
+    history.append({"role": "assistant", "content": reply})
+
+
 def repl(session: Session, workspace: Path) -> None:
     history: list[dict[str, str]] = [{"role": "system", "content": SYSTEM_PROMPT}]
-    print("splatoon ready. Type `switch qwen` to pick a model, `team <n> \"<task>\"`, or `quit`.")
+    print(
+        "splatoon ready. Type `switch qwen` to pick a model, `github login` to connect GitHub, "
+        "`reasoning` to set the reply size, or `team <n> \"<task>\"`. Type `quit` to exit."
+    )
     while True:
         try:
             raw = input("splatoon> ").strip()
@@ -119,6 +151,12 @@ def repl(session: Session, workspace: Path) -> None:
         if command == "switch":
             session.switch(words[1:])
             continue
+        if command == "github":
+            session.github_command(words[1:])
+            continue
+        if command == "reasoning":
+            session.reasoning_command(words[1:])
+            continue
         if command == "team":
             try:
                 tokens = shlex.split(line)[1:]
@@ -131,9 +169,7 @@ def repl(session: Session, workspace: Path) -> None:
         if session.runtime is None:
             print("No model loaded. Type `switch qwen` to choose one.")
             continue
-        history.append({"role": "user", "content": raw})
-        reply = _stream_to_terminal(session.runtime, history)
-        history.append({"role": "assistant", "content": reply})
+        _chat(session, history, raw)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -143,14 +179,22 @@ def main(argv: list[str] | None = None) -> int:
         print(f"workspace is not a directory: {workspace}", file=sys.stderr)
         return 2
 
-    io = IO(write=lambda s: (sys.stdout.write(s), sys.stdout.flush()), ask=input)
-    session = Session(io, loader=_make_loader(args))
+    def write(text: str) -> None:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+
+    io = IO(write=write, ask=input)
+    session = Session(io, loader=_make_loader(args), tasks=Tasks(write))
 
     if args.model:
         if not args.model.is_file():
             print(f"error: model file not found: {args.model}", file=sys.stderr)
             return 1
-        session.load_path(args.model)
+        try:
+            session.load_path(args.model)
+        except Exception as exc:
+            print(f"error: could not load {args.model.name}: {exc}", file=sys.stderr)
+            return 1
     else:
         session.restore_last_model()
 

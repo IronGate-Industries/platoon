@@ -40,10 +40,18 @@ is saved, so the next start uses it again.
 | `switch` | Show the active model |
 | `switch qwen` | Numbered list of Qwen models; type a number to pick one |
 | `switch <id>` | Pick a model directly, for example `switch qwen3-8b` |
+| `github login` | Connect to GitHub: `s` signs in through your browser, `t` pastes a personal access token |
+| `github client <id>` | Save the GitHub OAuth App client ID that browser sign-in needs (public, not a secret) |
+| `github status` / `github logout` | Show the connection, or remove the saved token |
+| `reasoning [low\|medium\|high]` | Show or set how much the model may write per reply (256 / 1024 / 4096 tokens). For Qwen3, low turns thinking off |
 | `team <n> "<task>"` | Ask the Planner to split a task across `n` agents |
 | `quit` | Exit |
 
 A leading `/` or `\` is optional, so `/switch qwen` works too.
+
+While a task runs, Splatoon prints what it is doing and how long it has taken, and prints the total when it finishes.
+
+GitHub tokens are kept in the system keychain when the optional `keyring` package is installed (`pip install -e ".[keyring]"`). Otherwise they go in a file in your Splatoon data folder, which is readable only by your user account.
 
 Models are stored in `%LOCALAPPDATA%\splatoon\models` on Windows and in
 `~/.local/share/splatoon/models` on Linux. A download that is interrupted can

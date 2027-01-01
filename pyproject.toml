@@ -17,6 +17,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+keyring = ["keyring>=25"]
 
 [project.scripts]
 splatoon = "splatoon.cli:main"
