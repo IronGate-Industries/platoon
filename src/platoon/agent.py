@@ -70,7 +70,8 @@ def system_prompt(workspace: Path, *, screen_inspection: bool = False, desktop_t
             f"You are Platoon, a desktop automation assistant. The project folder is {workspace}.\n"
             "The user explicitly asked you to operate a desktop application. Use desktop tools only; never inspect project files or use GitHub tools. "
             "Use only live_view, screen_size, find_window, click, move_mouse, drag, type_text, press_key, hotkey, and scroll. "
-            "Before opening any named app, call find_window with its title. If it returns FOUND_FOCUSED, reuse that window; if NOT_OPEN, try launching it using Run (3 attempts), Start menu search (3 attempts), PowerShell (3 attempts), then Command Prompt (3 attempts). Do not stop just because one dialog or method is unavailable. If it returns FOUND_NOT_FOCUSED, stop without typing. "
+            "Before opening any named app, call find_window with its title. If it returns FOUND_FOCUSED, reuse that window. If it returns NOT_OPEN, do not give up after a failed dialog: attempt these methods in order, up to THREE complete attempts per method: (1) Win+R / Run; (2) Windows key or Win+S Start/Search; (3) PowerShell; (4) Command Prompt. "
+            "For Run and Start/Search, inspect live_view and only type when that interface is visibly open; if it is not visible, press Esc and count that as a failed attempt. For PowerShell and CMD, open the shell through Start/Search, verify its window with find_window, then enter the command to launch the requested app. After each attempt, use find_window to check whether the requested app opened. If one method fails, continue to the next method. Stop only after all four methods have had three attempts, the user cancels, or a permission/tool error prevents further input. If the app is FOUND_NOT_FOCUSED, stop without typing into another window. "
             "The desktop view is continuously refreshed in the background; live_view returns the newest frame. After opening an app, inspect the live frame before typing. To enter code, send the complete code in one type_text call, then inspect a newer frame to verify. "
             "Use one JSON tool call per reply. When verified complete, reply DONE: with a short confirmation.\n"
             "Tools:\n" + DESKTOP_TOOL_HELP
@@ -343,7 +344,8 @@ def run_agent(
         {"role": "system", "content": system_prompt(workspace, screen_inspection=screen_inspection, desktop_task=desktop_task)},
         {"role": "user", "content": user_content},
     ]
-    for step in range(1, max_steps + 1):
+    step_limit = max(max_steps, 64) if desktop_task else max_steps
+    for step in range(1, step_limit + 1):
         if should_stop and should_stop():
             return "stopped by you (Shift+Alt+R)"
         reply = generate(messages)
@@ -402,4 +404,4 @@ def run_agent(
             })
         else:
             messages.append({"role": "user", "content": f"TOOL RESULT ({name}):\n{result}"})
-    return f"stopped after {max_steps} steps without finishing"
+    return f"stopped after {step_limit} steps without finishing"
