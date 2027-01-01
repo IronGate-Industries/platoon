@@ -41,7 +41,7 @@ github_merge   {"number": 12}                         merge a pull request
 MAX_STEPS = 8
 
 
-def system_prompt(workspace: Path, *, screen_inspection: bool = False) -> str:
+def system_prompt(workspace: Path, *, screen_inspection: bool = False, desktop_task: bool = False) -> str:
     if screen_inspection:
         return (
             f"You are Platoon, a visual assistant. The project folder is {workspace}.\n"
@@ -50,6 +50,16 @@ def system_prompt(workspace: Path, *, screen_inspection: bool = False) -> str:
             "Answer directly in plain language in 1 to 3 concise sentences. "
             "Do not call tools, do not output JSON, and do not use DONE or any other protocol marker. "
             "If the image is unclear, say what is unclear instead of inventing details."
+        )
+    if desktop_task:
+        return (
+            f"You are Platoon, a desktop automation assistant. The project folder is {workspace}.\n"
+            "The user explicitly asked you to operate a desktop application. Use desktop tools only; never inspect project files or use GitHub tools. "
+            "Use only screenshot, screen_size, click, move_mouse, drag, type_text, press_key, hotkey, and scroll. "
+            "To open a Windows app, use hotkey with [\"win\", \"r\"], then type_text with its name, then press_key enter. "
+            "Take a screenshot after opening it. To enter code, send the complete code in one type_text call, then screenshot to verify. "
+            "Use one JSON tool call per reply. When verified complete, reply DONE: with a short confirmation.\n"
+            "Tools:\n" + TOOL_HELP
         )
     return (
         f"You are Platoon, a local computer-use assistant. The project folder is {workspace}.\n"
@@ -105,8 +115,9 @@ def run_agent(
             {"type": "image_url", "image_url": {"url": initial_image}},
         ]
     screen_inspection = bool(initial_image and re.search(r"\b(what|describe|see|show|visible|displayed|screen)\b", task, re.I))
+    desktop_task = bool(re.search(r"\b(open|launch|start|type|write|enter)\b.*\b(notepad|editor|text editor|chrome|firefox|application|app|code|program)\b", task, re.I))
     messages = [
-        {"role": "system", "content": system_prompt(workspace, screen_inspection=screen_inspection)},
+        {"role": "system", "content": system_prompt(workspace, screen_inspection=screen_inspection, desktop_task=desktop_task)},
         {"role": "user", "content": user_content},
     ]
     for step in range(1, max_steps + 1):
@@ -142,7 +153,6 @@ def run_agent(
         _, name, args = kind
         if screen_inspection and name in {"read_file", "write_file", "list_files", "run_command", "github_issues", "github_read_file", "github_push", "github_open_pr", "github_merge"}:
             return "I could not interpret the live screen image, so I stopped rather than inspect unrelated project files. Check that the selected Qwen3-VL model has its matching mmproj vision projector installed."
-        say(f"  [{step}] {name} {json.dumps(args, ensure_ascii=False)[:120]}")
         result = tools.call(name, args)
         if name in {"click", "move_mouse", "drag", "type_text", "press_key", "hotkey", "scroll"}:
             # Always feed the model a fresh frame after desktop input so it can
