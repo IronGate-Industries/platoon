@@ -86,9 +86,55 @@ def test_runtime_auto_detects_and_loads_matching_vision_projector(tmp_path, monk
     mmproj_path.write_bytes(b"vision")
     captured = {}
 
+    class FakeHandler:
+        def __init__(self, clip_model_path, verbose=False):
+            self.clip_model_path = clip_model_path
+            self.verbose = verbose
+
     class FakeLlama:
         def __init__(self, **kwargs):
             captured.update(kwargs)
+
+        def create_chat_completion(self, **kwargs):
+            captured["messages"] = kwargs["messages"]
+            return iter([{"choices": [{"delta": {"content": "I see a test image."}}]}])
+
+    fake_module = types.ModuleType("llama_cpp")
+    fake_module.__path__ = []
+    fake_module.Llama = FakeLlama
+    fake_format = types.ModuleType("llama_cpp.llama_chat_format")
+    fake_format.MTMDChatHandler = FakeHandler
+    monkeypatch.setitem(sys.modules, "llama_cpp", fake_module)
+    monkeypatch.setitem(sys.modules, "llama_cpp.llama_chat_format", fake_format)
+
+    from platoon.model import ModelConfig, ModelRuntime
+
+    runtime = ModelRuntime(ModelConfig(model_path=model_path))
+    assert captured["model_path"] == str(model_path)
+    assert captured["chat_handler"].clip_model_path == str(mmproj_path)
+    assert runtime.vision_enabled is True
+
+    image_message = [{
+        "role": "user",
+        "content": [
+            {"type": "text", "text": "Describe this image."},
+            {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,ZmFrZQ=="}},
+        ],
+    }]
+    assert runtime.complete(image_message) == "I see a test image."
+    assert captured["messages"] == image_message
+
+
+def test_runtime_rejects_image_without_vision_projector(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    model_path = tmp_path / "text-only.gguf"
+    model_path.write_bytes(b"model")
+
+    class FakeLlama:
+        def __init__(self, **kwargs):
+            pass
 
     fake_module = types.ModuleType("llama_cpp")
     fake_module.Llama = FakeLlama
@@ -96,9 +142,13 @@ def test_runtime_auto_detects_and_loads_matching_vision_projector(tmp_path, monk
 
     from platoon.model import ModelConfig, ModelRuntime
 
-    ModelRuntime(ModelConfig(model_path=model_path))
-    assert captured["model_path"] == str(model_path)
-    assert captured["mmproj_path"] == str(mmproj_path)
+    runtime = ModelRuntime(ModelConfig(model_path=model_path))
+    assert runtime.vision_enabled is False
+    with pytest.raises(RuntimeError, match="no vision projector loaded"):
+        runtime.complete([{
+            "role": "user",
+            "content": [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,ZmFrZQ=="}}],
+        }])
 
 
 # ---- downloader --------------------------------------------------------------
