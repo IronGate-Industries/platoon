@@ -357,7 +357,7 @@ def test_notepad_java_request_checks_for_existing_window_before_launch(project):
                 self.find_count += 1
                 if self.existing or self.find_count > 1:
                     return "FOUND_FOCUSED: Untitled - Notepad"
-                return "NOT_FOUND"
+                return "NOT_OPEN"
             return "ok"
 
     replies = [
