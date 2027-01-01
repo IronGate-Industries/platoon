@@ -1,0 +1,31 @@
+name: windows-exe
+
+on:
+  push:
+    branches: [stage-1-scaffold, main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run unit tests
+        shell: pwsh
+        run: |
+          python -m pip install -e ".[dev]"
+          python -m pytest -q
+
+      - name: Build splatoon.exe
+        shell: pwsh
+        run: ./packaging/windows/build_exe.ps1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: splatoon-windows-exe
+          path: dist/splatoon.exe
