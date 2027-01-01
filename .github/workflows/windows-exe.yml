@@ -33,9 +33,11 @@ jobs:
           python -m pip install --no-binary=llama-cpp-python --no-cache-dir "llama-cpp-python>=0.3.39"
           python -m pip install -e ".[dev]"
 
-      - name: Verify llama.cpp Python runtime imports
+      - name: Verify llama.cpp text and MTMD vision runtime imports
         shell: pwsh
-        run: python -c "from llama_cpp import Llama; import llama_cpp; print('llama-cpp-python', llama_cpp.__version__)"
+        run: |
+          python -c "from llama_cpp import Llama; import llama_cpp; print('llama-cpp-python', llama_cpp.__version__)"
+          python -c "from llama_cpp.llama_chat_format import MTMDChatHandler; import llama_cpp.mtmd_cpp; print('MTMD vision support available')"
 
       - name: Run unit tests
         shell: pwsh
