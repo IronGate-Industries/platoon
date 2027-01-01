@@ -397,7 +397,7 @@ class ToolRunner:
         kernel32.GlobalFree.argtypes = [wintypes.HGLOBAL]
         kernel32.GlobalFree.restype = wintypes.HGLOBAL
 
-        payload = text.encode("utf-16-le") + b"\\x00\\x00"
+        payload = text.encode("utf-16-le") + b"\x00\x00"
         handle = kernel32.GlobalAlloc(0x0002, len(payload))  # GMEM_MOVEABLE
         if not handle:
             raise ToolError(f"could not allocate Windows clipboard memory: {ctypes.get_last_error()}")
