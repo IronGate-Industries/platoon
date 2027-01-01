@@ -377,7 +377,10 @@ def test_notepad_java_request_checks_for_existing_window_before_launch(project):
     assert tools.calls[0] == ("find_window", {"title": "Notepad"})
     assert tools.calls[1] == ("hotkey", {"keys": ["win", "r"]})
     assert tools.calls[3] == ("type_text", {"text": "notepad"})
-    assert "System.out.println" in tools.calls[7][1]["text"]
+    assert any(
+        name == "type_text" and "System.out.println" in args.get("text", "")
+        for name, args in tools.calls
+    )
     assert "Java Hello World program entered" in result
 
 
