@@ -38,7 +38,7 @@ class ModelRuntime:
     """Loads a .gguf once and streams chat completions from it."""
 
     def __init__(self, config: ModelConfig) -> None:
-        # Imported here so that `splatoon --help` and the unit tests work
+        # Imported here so that `platoon --help` and the unit tests work
         # on machines where llama-cpp-python is not installed yet.
         from llama_cpp import Llama
 

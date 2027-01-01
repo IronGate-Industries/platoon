@@ -15,18 +15,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from splatoon import github
-from splatoon.catalog import CATALOG, ModelSpec, find_spec, model_file
-from splatoon.config import load_config, save_config
-from splatoon.downloader import DownloadError, download, is_installed
-from splatoon.reasoning import (
+from platoon import github
+from platoon.catalog import CATALOG, ModelSpec, find_spec, model_file
+from platoon.config import load_config, save_config
+from platoon.downloader import DownloadError, download, is_installed
+from platoon.reasoning import (
     DEFAULT_LEVEL,
     LEVELS,
     is_valid_level,
     max_tokens,
     thinking_directive,
 )
-from splatoon.tasks import Tasks
+from platoon.tasks import Tasks
 
 LoaderFn = Callable[[Path], Any]  # path -> runtime with .stream(messages, max_tokens)
 
@@ -181,7 +181,7 @@ class Session:
     def _github_token_login(self) -> None:
         self.io.say(
             "Create a fine-grained token at https://github.com/settings/personal-access-tokens "
-            "with read and write access to the repositories you want Splatoon to use."
+            "with read and write access to the repositories you want Platoon to use."
         )
         token = self.io.secret("Paste the token (input is hidden): ").strip()
         if not token:

@@ -10,14 +10,14 @@ import threading
 
 import pytest
 
-from splatoon import github, reasoning
-from splatoon.session import IO, Session
-from splatoon.tasks import Tasks, format_elapsed
+from platoon import github, reasoning
+from platoon.session import IO, Session
+from platoon.tasks import Tasks, format_elapsed
 
 
 @pytest.fixture(autouse=True)
 def isolated_home(tmp_path, monkeypatch):
-    monkeypatch.setenv("SPLATOON_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("PLATOON_HOME", str(tmp_path / "home"))
     # Keep the OS keychain out of the tests: a None entry makes `import keyring` fail,
     # which forces the file fallback.
     monkeypatch.setitem(sys.modules, "keyring", None)
@@ -233,16 +233,16 @@ def test_poll_reports_denied_and_expired():
 
 
 def test_client_id_from_env_and_config(monkeypatch):
-    monkeypatch.delenv("SPLATOON_GITHUB_CLIENT_ID", raising=False)
+    monkeypatch.delenv("PLATOON_GITHUB_CLIENT_ID", raising=False)
     assert github.client_id() == github.DEFAULT_CLIENT_ID
     github.set_client_id("Iv1.abc")
     assert github.client_id() == "Iv1.abc"
-    monkeypatch.setenv("SPLATOON_GITHUB_CLIENT_ID", "Iv1.env")
+    monkeypatch.setenv("PLATOON_GITHUB_CLIENT_ID", "Iv1.env")
     assert github.client_id() == "Iv1.env"
 
 
 def test_browser_login_without_client_id_explains_setup(monkeypatch):
-    monkeypatch.delenv("SPLATOON_GITHUB_CLIENT_ID", raising=False)
+    monkeypatch.delenv("PLATOON_GITHUB_CLIENT_ID", raising=False)
     monkeypatch.setattr(github, "DEFAULT_CLIENT_ID", "")
     session, out = make_session(answers=["s"])
     session.github_command(["login"])
@@ -251,14 +251,14 @@ def test_browser_login_without_client_id_explains_setup(monkeypatch):
 
 def test_browser_login_opens_link_polls_and_saves(monkeypatch):
     opened: list[str] = []
-    monkeypatch.setenv("SPLATOON_GITHUB_CLIENT_ID", "Iv1.test")
+    monkeypatch.setenv("PLATOON_GITHUB_CLIENT_ID", "Iv1.test")
     monkeypatch.setattr(github, "start_device_flow", lambda cid: {
         "device_code": "dev", "user_code": "ABCD-1234",
         "verification_uri": "https://github.com/login/device", "interval": 1, "expires_in": 60,
     })
     monkeypatch.setattr(github, "poll_for_token", lambda *a, **k: "gho_ok")
     monkeypatch.setattr(github, "verify_token", lambda token: "octocat")
-    monkeypatch.setattr("splatoon.session.webbrowser.open", lambda url: opened.append(url) or True)
+    monkeypatch.setattr("platoon.session.webbrowser.open", lambda url: opened.append(url) or True)
 
     session, out = make_session(answers=["s"])
     session.github_command(["login"])

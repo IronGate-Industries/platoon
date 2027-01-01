@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from splatoon.catalog import data_dir
+from platoon.catalog import data_dir
 
 
 def config_path() -> Path:

@@ -1,4 +1,4 @@
-"""Connect Splatoon to GitHub: browser sign-in (device flow) or a personal access token.
+"""Connect Platoon to GitHub: browser sign-in (device flow) or a personal access token.
 
 Browser sign-in shows a short code, opens github.com/login/device, and waits
 while you approve the code in the browser. It needs a GitHub OAuth App client
@@ -23,18 +23,18 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable
 
-from splatoon.catalog import data_dir
-from splatoon.config import load_config, save_config
+from platoon.catalog import data_dir
+from platoon.config import load_config, save_config
 
 API = "https://api.github.com"
 DEVICE_CODE_URL = "https://github.com/login/device/code"
 TOKEN_URL = "https://github.com/login/oauth/access_token"
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
-CLIENT_ID_ENV = "SPLATOON_GITHUB_CLIENT_ID"
+CLIENT_ID_ENV = "PLATOON_GITHUB_CLIENT_ID"
 # Public OAuth App client ID for browser sign-in (Device Flow enabled). Not a secret.
 DEFAULT_CLIENT_ID = "Ov23li5wjN3wy193IFFa"
 SCOPE = "repo"
-KEYRING_SERVICE = "splatoon"
+KEYRING_SERVICE = "platoon"
 KEYRING_ACCOUNT = "github"
 
 
@@ -64,7 +64,7 @@ def set_client_id(value: str) -> None:
 
 
 def _request(url: str, *, data: dict | None = None, headers: dict | None = None) -> dict:
-    all_headers = {"Accept": "application/json", "User-Agent": "splatoon/0.1"}
+    all_headers = {"Accept": "application/json", "User-Agent": "platoon/0.1"}
     all_headers.update(headers or {})
     body = None
     if data is not None:

@@ -9,10 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from splatoon.bus import BusError, MessageBus
-from splatoon.planner import PlanError, Planner, parse_plan
-from splatoon.platform_utils import resolve_in_workspace
-from splatoon.state import STATE_FILENAME, TeamState
+from platoon.bus import BusError, MessageBus
+from platoon.planner import PlanError, Planner, parse_plan
+from platoon.platform_utils import resolve_in_workspace
+from platoon.state import STATE_FILENAME, TeamState
 
 
 class FakeGenerator:
