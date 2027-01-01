@@ -1,10 +1,7 @@
-"""In-process Qwen GGUF runtime built on llama-cpp-python.
+"""In-process Qwen GGUF runtime with optional multimodal vision support.
 
-One `ModelRuntime` owns the only `llama_cpp.Llama` instance in the
-process. All generation goes through a single lock, because a Llama
-context is not safe for concurrent use. Stage 2 replaces the lock with a
-scheduler over parallel KV-cache sequences so many subagents can share
-the one set of weights without duplicating them in VRAM.
+Vision models are loaded with their paired mmproj GGUF through llama-cpp-python's
+MTMD support. No remote inference server or external AI API is used.
 
 SPDX-License-Identifier: GPL-3.0-or-later
 """
@@ -15,54 +12,79 @@ import threading
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 
 class Generator(Protocol):
     """Anything that can stream text for a chat. Lets tests inject a fake."""
 
-    def stream(self, messages: list[dict[str, str]], max_tokens: int) -> Iterator[str]: ...
+    def stream(self, messages: list[dict[str, Any]], max_tokens: int) -> Iterator[str]: ...
 
 
 @dataclass(frozen=True)
 class ModelConfig:
     model_path: Path
     n_ctx: int = 8192
-    n_gpu_layers: int = -1  # -1 = offload every layer to the GPU if one is available
+    n_gpu_layers: int = -1
     n_threads: int | None = None
     temperature: float = 0.7
     top_p: float = 0.9
+    mmproj_path: Path | None = None
 
 
 class ModelRuntime:
-    """Loads a .gguf once and streams chat completions from it."""
+    """Loads a GGUF model once and streams text or image-aware chat completions."""
 
     def __init__(self, config: ModelConfig) -> None:
-        # Imported here so that `platoon --help` and the unit tests work
-        # on machines where llama-cpp-python is not installed yet.
         from llama_cpp import Llama
 
         if not config.model_path.is_file():
             raise FileNotFoundError(f"model file not found: {config.model_path}")
 
+        mmproj_path = config.mmproj_path
+        if mmproj_path is None:
+            candidates = sorted(config.model_path.parent.glob("mmproj-*.gguf"))
+            if len(candidates) > 1:
+                raise ValueError(
+                    f"multiple vision projectors found beside {config.model_path.name}; "
+                    "select one explicitly with ModelConfig.mmproj_path"
+                )
+            if candidates:
+                mmproj_path = candidates[0]
+        if mmproj_path is not None and not mmproj_path.is_file():
+            raise FileNotFoundError(f"vision projector not found: {mmproj_path}")
+
         self._config = config
         self._lock = threading.Lock()
-        self._llm = Llama(
-            model_path=str(config.model_path),
-            n_ctx=config.n_ctx,
-            n_gpu_layers=config.n_gpu_layers,
-            n_threads=config.n_threads,
-            chat_format=None,  # use the chat template embedded in the GGUF
-            verbose=False,
-        )
+        kwargs: dict[str, Any] = {
+            "model_path": str(config.model_path),
+            "n_ctx": config.n_ctx,
+            "n_gpu_layers": config.n_gpu_layers,
+            "n_threads": config.n_threads,
+            "chat_format": None,
+            "verbose": False,
+        }
+        if mmproj_path is not None:
+            # llama-cpp-python's MTMD integration uses the model's embedded
+            # chat template and routes image_url content through libmtmd.
+            kwargs["mmproj_path"] = str(mmproj_path)
+        try:
+            self._llm = Llama(**kwargs)
+        except TypeError as exc:
+            if mmproj_path is not None:
+                raise RuntimeError(
+                    "This vision model needs a newer llama-cpp-python build with "
+                    "MTMD/mmproj support. Upgrade llama-cpp-python and reinstall it "
+                    "with the same GPU backend."
+                ) from exc
+            raise
 
     @property
     def n_gpu_layers(self) -> int:
         return self._config.n_gpu_layers
 
-    def stream(self, messages: list[dict[str, str]], max_tokens: int = 1024) -> Iterator[str]:
-        """Yield text chunks as they are produced. Holds the generation lock
-        for the whole stream, so callers must not interleave streams."""
+    def stream(self, messages: list[dict[str, Any]], max_tokens: int = 1024) -> Iterator[str]:
+        """Yield text chunks. A message may contain text and image_url content parts."""
         with self._lock:
             chunks = self._llm.create_chat_completion(
                 messages=messages,
@@ -77,6 +99,5 @@ class ModelRuntime:
                 if text:
                     yield text
 
-    def complete(self, messages: list[dict[str, str]], max_tokens: int = 1024) -> str:
-        """Non-streaming convenience wrapper around `stream`."""
+    def complete(self, messages: list[dict[str, Any]], max_tokens: int = 1024) -> str:
         return "".join(self.stream(messages, max_tokens=max_tokens))
