@@ -271,6 +271,25 @@ def test_agent_reads_a_file_then_finishes(project):
     assert lines and "read_file" in lines[0]
 
 
+def test_agent_receives_the_live_screen_frame(project):
+    tools, _ = runner(project)
+    seen = []
+
+    def generate(messages):
+        seen.append(messages)
+        return "DONE: I can answer without interacting with the desktop."
+
+    summary = run_agent(
+        "What is on my screen?", generate, tools, project,
+        say=lambda s: None, initial_image="data:image/png;base64,ZmFrZQ==",
+    )
+    assert "without interacting" in summary
+    user_content = seen[0][-1]["content"]
+    assert isinstance(user_content, list)
+    assert user_content[1]["type"] == "image_url"
+    assert user_content[1]["image_url"]["url"].startswith("data:image/png;base64,")
+
+
 def test_agent_recovers_from_a_non_tool_reply(project):
     tools, _ = runner(project)
     replies = iter(["hmm, not sure", "DONE: nothing to do"])
