@@ -1,21 +1,31 @@
-"""Interactive session: model switching, downloads and `\\team`.
+"""Interactive session: model switching, downloads, GitHub login, reasoning amount.
 
-I/O and the model loader are injected, so the flow is testable without a
-terminal or a GPU.
+I/O, the model loader and the task reporter are injected, so the flow is
+testable without a terminal or a GPU.
 
 SPDX-License-Identifier: GPL-3.0-or-later
 """
 
 from __future__ import annotations
 
+import getpass
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from splatoon import github
 from splatoon.catalog import CATALOG, ModelSpec, find_spec, model_file
 from splatoon.config import load_config, save_config
 from splatoon.downloader import DownloadError, download, is_installed
+from splatoon.reasoning import (
+    DEFAULT_LEVEL,
+    LEVELS,
+    is_valid_level,
+    max_tokens,
+    thinking_directive,
+)
+from splatoon.tasks import Tasks
 
 LoaderFn = Callable[[Path], Any]  # path -> runtime with .stream(messages, max_tokens)
 
@@ -24,6 +34,7 @@ LoaderFn = Callable[[Path], Any]  # path -> runtime with .stream(messages, max_t
 class IO:
     write: Callable[[str], None]  # print without newline (used for progress)
     ask: Callable[[str], str]  # prompt and read one line
+    secret: Callable[[str], str] = getpass.getpass  # prompt with hidden input
 
     def say(self, text: str = "") -> None:
         self.write(text + "\n")
@@ -40,12 +51,16 @@ class Session:
         io: IO,
         loader: LoaderFn,
         download_fn: Callable[..., None] = download,
+        tasks: Tasks | None = None,
     ) -> None:
         self.io = io
         self._loader = loader
         self._download = download_fn
+        self.tasks = tasks or Tasks(io.write, interactive=False)
         self.runtime: Any | None = None
         self.active: ModelSpec | None = None
+        saved = load_config().get("reasoning", DEFAULT_LEVEL)
+        self.reasoning: str = saved if is_valid_level(saved) else DEFAULT_LEVEL
 
     # ---- startup -------------------------------------------------------
 
@@ -53,13 +68,94 @@ class Session:
         """Load an arbitrary .gguf file given with --model (not in the catalog)."""
         self.runtime = None
         self.active = None
-        self.runtime = self._loader(path)
+        with self.tasks.run(f"Loading {path.name}", live=True):
+            self.runtime = self._loader(path)
 
     def restore_last_model(self) -> None:
         """Load the model chosen last time, if it is still installed."""
         spec = find_spec(str(load_config().get("active_model", "")))
         if spec and is_installed(spec):
             self._load(spec)
+
+    # ---- replies -------------------------------------------------------
+
+    @property
+    def reply_max_tokens(self) -> int:
+        return max_tokens(self.reasoning)
+
+    def prepare_messages(self, history: list[dict[str, str]]) -> list[dict[str, str]]:
+        """Copy the history, adding the thinking switch to the last user turn.
+        The stored history is not changed."""
+        directive = thinking_directive(self.active.id if self.active else "", self.reasoning)
+        messages = [dict(m) for m in history]
+        if directive:
+            for m in reversed(messages):
+                if m["role"] == "user":
+                    m["content"] += directive
+                    break
+        return messages
+
+    # ---- reasoning command ----------------------------------------------
+
+    def reasoning_command(self, args: list[str]) -> None:
+        if not args:
+            self.io.say(
+                f"Reasoning amount: {self.reasoning} (up to {self.reply_max_tokens} tokens per reply). "
+                "Options: low, medium, high."
+            )
+            return
+        level = args[0].lower()
+        if not is_valid_level(level):
+            self.io.say("Choose low, medium or high.")
+            return
+        self.reasoning = level
+        save_config({"reasoning": level})
+        self.io.say(f"Reasoning amount set to {level} (up to {LEVELS[level]} tokens per reply).")
+
+    # ---- GitHub command -------------------------------------------------
+
+    def github_command(self, args: list[str]) -> None:
+        sub = args[0].lower() if args else "status"
+        if sub == "login":
+            self._github_login()
+        elif sub == "status":
+            self._github_status()
+        elif sub == "logout":
+            github.clear_token()
+            self.io.say("Disconnected from GitHub. The saved token was removed.")
+        else:
+            self.io.say("usage: github login | github status | github logout")
+
+    def _github_login(self) -> None:
+        self.io.say(
+            "Create a fine-grained token at https://github.com/settings/personal-access-tokens "
+            "with read and write access to the repositories you want Splatoon to use."
+        )
+        token = self.io.secret("Paste the token (input is hidden): ").strip()
+        if not token:
+            self.io.say("Cancelled.")
+            return
+        try:
+            with self.tasks.run("Checking the token with GitHub", live=True):
+                login = github.verify_token(token)
+        except github.GitHubError as exc:
+            self.io.say(str(exc))
+            return
+        where = github.save_token(token)
+        self.io.say(f"Connected as {login}. Token stored in {where}.")
+
+    def _github_status(self) -> None:
+        token = github.load_token()
+        if not token:
+            self.io.say("Not connected to GitHub. Type `github login`.")
+            return
+        try:
+            with self.tasks.run("Checking the GitHub connection", live=True):
+                login = github.verify_token(token)
+        except github.GitHubError as exc:
+            self.io.say(f"The saved token didn't work: {exc}")
+            return
+        self.io.say(f"Connected as {login}.")
 
     # ---- switch command ------------------------------------------------
 
@@ -106,13 +202,12 @@ class Session:
             if answer not in ("y", "yes"):
                 self.io.say("Cancelled. Nothing was downloaded.")
                 return
-            self.io.say(f"Downloading {spec.label}...")
             try:
-                self._download(spec, progress=self._show_progress)
+                with self.tasks.run(f"Downloading {spec.label}"):
+                    self._download(spec, progress=self._show_progress)
             except DownloadError as exc:
-                self.io.say(f"\nDownload failed: {exc}")
+                self.io.say(f"Download failed: {exc}")
                 return
-            self.io.say("\nDownload complete.")
         self._load(spec)
 
     def _show_progress(self, done: int, total: int) -> None:
@@ -123,11 +218,11 @@ class Session:
             self.io.write(f"\r  {done / 1e9:.2f} GB")
 
     def _load(self, spec: ModelSpec) -> None:
-        self.io.say(f"Loading {spec.label}...")
         self.runtime = None  # free the previous model before loading the next
         self.active = None
         try:
-            self.runtime = self._loader(model_file(spec))
+            with self.tasks.run(f"Loading {spec.label}", live=True):
+                self.runtime = self._loader(model_file(spec))
         except Exception as exc:  # llama.cpp raises a variety of errors
             self.io.say(f"Could not load {spec.label}: {exc}")
             return
