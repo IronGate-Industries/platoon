@@ -41,7 +41,7 @@ MAX_STEPS = 24
 
 def system_prompt(workspace: Path) -> str:
     return (
-        f"You are Platoon's coding agent. The project folder is {workspace}.\n"
+        f"You are Platoon, a local computer-use assistant. The project folder is {workspace}.\n"
         "You can operate any visible desktop application, not just a browser. For EVERY request, first internally "
         "assess whether using the computer is actually necessary. Do not use tools merely because they are available. "
         "If the request can be answered or completed without interacting with the computer, answer directly with DONE. "
@@ -87,7 +87,7 @@ def run_agent(
     user_content: Any = task
     if initial_image and initial_image.startswith("data:image/"):
         user_content = [
-            {"type": "text", "text": task + "\\n\\nCURRENT LIVE SCREEN VIEW (use only if relevant):"},
+            {"type": "text", "text": task + "\n\nCURRENT LIVE SCREEN VIEW (use only if relevant):"},
             {"type": "image_url", "image_url": {"url": initial_image}},
         ]
     messages = [
@@ -112,6 +112,19 @@ def run_agent(
         _, name, args = kind
         say(f"  [{step}] {name} {json.dumps(args, ensure_ascii=False)[:120]}")
         result = tools.call(name, args)
+        if name in {"click", "type_text", "press_key", "hotkey", "scroll"}:
+            # Always feed the model a fresh frame after desktop input so it can
+            # verify what changed before deciding on its next step.
+            refreshed = tools.call("screenshot", {})
+            if refreshed.startswith("data:image/"):
+                messages.append({
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": f"TOOL RESULT ({name}):\\n{result}\\n\\nLIVE SCREEN AFTER ACTION:"},
+                        {"type": "image_url", "image_url": {"url": refreshed}},
+                    ],
+                })
+                continue
         if name == "screenshot" and result.startswith("data:image/"):
             messages.append({
                 "role": "user",
