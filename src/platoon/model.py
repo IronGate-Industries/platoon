@@ -84,7 +84,7 @@ class ModelRuntime:
                 raise RuntimeError(
                     "A vision projector is installed, but this llama-cpp-python build "
                     "does not include MTMD vision support. Rebuild Platoon with "
-                    "llama-cpp-python 0.3.39 or newer and MTMD enabled."
+                    "llama-cpp-python 0.3.38 or newer and MTMD enabled."
                 ) from exc
 
             # IMPORTANT: mmproj_path is NOT a Llama() constructor argument in the
