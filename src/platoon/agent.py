@@ -25,6 +25,8 @@ open_url       {"url": "https://example.com"}         open a web page in the bro
 screenshot     {}                                   capture a fresh frame of the primary display
 screen_size    {}                                   the screen size, for example 1920x1080
 click         {"x": 500, "y": 300, "button": "left"}
+move_mouse    {"x": 500, "y": 300}             move the real mouse pointer
+drag          {"x": 300, "y": 200, "to_x": 600, "to_y": 400} drag with the mouse
 type_text     {"text": "hello"}                    type text where the cursor is
 press_key     {"key": "enter"}                    press one key
 hotkey         {"keys": ["ctrl", "t"]}             press a key combination
@@ -142,7 +144,7 @@ def run_agent(
             return "I could not interpret the live screen image, so I stopped rather than inspect unrelated project files. Check that the selected Qwen3-VL model has its matching mmproj vision projector installed."
         say(f"  [{step}] {name} {json.dumps(args, ensure_ascii=False)[:120]}")
         result = tools.call(name, args)
-        if name in {"click", "type_text", "press_key", "hotkey", "scroll"}:
+        if name in {"click", "move_mouse", "drag", "type_text", "press_key", "hotkey", "scroll"}:
             # Always feed the model a fresh frame after desktop input so it can
             # verify what changed before deciding on its next step.
             refreshed = tools.call("screenshot", {})
