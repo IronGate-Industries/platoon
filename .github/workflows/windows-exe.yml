@@ -2,7 +2,7 @@ name: windows-exe
 
 on:
   push:
-    branches: [stage-1-scaffold, main, 'feature/**']
+    branches: [stage-1-scaffold, main, "feature/**"]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -10,15 +10,8 @@ on:
 jobs:
   build:
     runs-on: windows-latest
-    env:
-      # Build llama.cpp for a generic x86-64 CPU. The default (GGML_NATIVE=ON)
-      # targets the CI runner's CPU and crashes with 0xc000001d (illegal
-      # instruction) on CPUs that lack its extensions.
-      CMAKE_ARGS: >-
-        -DGGML_NATIVE=OFF -DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_AVX512=OFF
-        -DGGML_FMA=OFF -DGGML_F16C=OFF
     steps:
-      - name: Match the repository's SHA-256 object format
+      - name: Match repository SHA-256 object format
         shell: pwsh
         run: git config --global init.defaultObjectFormat sha256
 
@@ -30,11 +23,15 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Run unit tests
+      - name: Install dependencies (prebuilt llama.cpp CPU wheel)
         shell: pwsh
         run: |
-          python -m pip install -e ".[dev]"
-          python -m pytest -q
+          python -m pip install --upgrade pip
+          python -m pip install --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu --only-binary=llama-cpp-python -e ".[dev]"
+
+      - name: Run unit tests
+        shell: pwsh
+        run: python -m pytest -q
 
       - name: Build platoon.exe
         shell: pwsh
