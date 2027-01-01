@@ -20,11 +20,13 @@ to the main branches. Download it from the run's **Artifacts** section.
 platoon.exe            # or: platoon --model C:\path\to\qwen.gguf
 ```
 
-On the first run, choose the vision model:
+On the first run, choose a vision model:
 
 ```
 platoon> switch qwen
-  1. Qwen3-VL 8B Instruct (Q4_K_M + Q8_0 vision) (~5.8 GB)
+  1. Qwen3-VL 2B Instruct (Q4_K_M + Q8_0 vision) (~1.6 GB)
+  2. Qwen3-VL 4B Instruct (Q4_K_M + Q8_0 vision) (~3.0 GB)
+  3. Qwen3-VL 8B Instruct (Q4_K_M + Q8_0 vision) (~5.8 GB)
 ```
 
 After it downloads, the model loads and is selected automatically. Your choice
@@ -89,7 +91,7 @@ The tests need no model, no GPU and no network.
 
 ## Model licences
 
-The Qwen3-VL 8B Instruct GGUF is published under Apache-2.0. The Platoon
+The Qwen3-VL Instruct GGUF models are published under Apache-2.0. The Platoon
 application itself remains GPL-3.0-or-later. Review the upstream model card and
 licence before redistributing model weights.
 
