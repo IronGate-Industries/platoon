@@ -160,12 +160,12 @@ class Session:
             return Decision.ALLOW_ONCE
         return Decision.DENY
 
-    def agent_command(self, task: str) -> None:
+    def request(self, task: str) -> None:
         if self.runtime is None:
             self.io.say("No model loaded. Type `switch qwen` first.")
             return
         if not task.strip():
-            self.io.say('usage: do <task>  (for example: do "add a test for the parser")')
+            self.io.say("Please enter a request.")
             return
         rules = load_rules()
         granted = self._load_granted()
@@ -203,10 +203,11 @@ class Session:
 
     def _start_watcher(self) -> Watcher | None:
         try:
-            import pyautogui
+            from pynput.mouse import Controller
+            mouse = Controller()
         except Exception:
             return None  # screen tools report the problem when used
-        watcher = Watcher(self.control, position=lambda: tuple(pyautogui.position()))
+        watcher = Watcher(self.control, position=lambda: tuple(mouse.position))
         watcher.start()
         return watcher
 
