@@ -23,7 +23,7 @@ write_file     {"path": "src/app.py", "content": "…"}   create or overwrite a 
 list_files     {"path": "."}                          list a folder in the project
 run_command    {"command": "pytest -q"}               run a shell command in the project folder
 open_url       {"url": "https://example.com"}         open a web page in the browser
-live_view     {}                                   capture a fresh frame of the primary display
+live_view     {}                                   read the newest frame from the live desktop feed
 screen_size    {}                                   the screen size, for example 1920x1080
 click         {"x": 500, "y": 300, "button": "left"}
 move_mouse    {"x": 500, "y": 300}             move the real mouse pointer
