@@ -452,13 +452,17 @@ def test_notepad_launch_falls_back_through_methods_and_retries_three_times(proje
         prompt = messages[-1]["content"]
         if isinstance(prompt, list):
             question = prompt[0]["text"]
-            if "Run dialog" in question or "Start/Search" in question:
-                # Run and Start-menu checks fail on all three attempts;
-                # shell-launch searches are allowed to proceed.
-                if "Run dialog" in question or not hasattr(generate, "search_count"):
-                    generate.search_count = getattr(generate, "search_count", 0) + 1
-                    return "DONE: NO - the requested dialog is not visible"
-                generate.search_count += 1
+            if "Run dialog" in question:
+                return "DONE: NO - the Run dialog is not visible"
+            if "Start/Search" in question:
+                search_attempts = sum(
+                    1 for name, args in tools.calls
+                    if name == "hotkey" and args.get("keys") == ["win", "s"]
+                )
+                # Start-menu app search fails three times; PowerShell and
+                # Command Prompt search launches then succeed in opening shells.
+                if search_attempts <= 3:
+                    return "DONE: NO - Windows Search is not visible"
                 return "DONE: YES - Windows Search is visible"
             return "DONE: YES - Notepad and the source are visible"
         return "DONE: YES"
