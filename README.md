@@ -37,6 +37,8 @@ is saved, so the next start uses it again.
 | `switch` | Show the active model |
 | `switch qwen` | Numbered list of Qwen models; type a number to pick one |
 | `switch <id>` | Pick a model directly, for example `switch qwen3-vl-8b` |
+| `do <task>` | Ask Platoon to carry out a task in the project or on the desktop |
+| `permissions` | View or change the permission tier for screen and system actions |
 | `github login` | Connect to GitHub: `s` signs in through your browser, `t` pastes a personal access token |
 | `github client <id>` | Save the GitHub OAuth App client ID that browser sign-in needs (public, not a secret) |
 | `github status` / `github logout` | Show the connection, or remove the saved token |
@@ -46,7 +48,7 @@ is saved, so the next start uses it again.
 
 A leading `/` or `\` is optional, so `/switch qwen` works too.
 
-While a task runs, Platoon prints what it is doing and how long it has taken, and prints the total when it finishes.
+For desktop tasks, Platoon captures the current screen, reasons over the screenshot, and can use mouse clicks, keyboard input, shortcuts, and scrolling. It re-checks the screen after actions. Move the mouse to take control; Shift+Alt+R is the emergency stop. Screen actions still pass through Platoon's permission system.
 
 GitHub tokens are kept in the system keychain when the `keyring` package is available. Otherwise they go in a file in your Platoon data folder, which is readable only by your user account.
 
