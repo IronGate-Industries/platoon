@@ -73,8 +73,11 @@ class Control:
 
     def wait_for_ai(self, timeout: float | None = None) -> bool:
         """Wait for the user-idle handoff instead of failing the first input."""
-        deadline = self._clock() + (self._idle + 1.0 if timeout is None else timeout)
-        while self._clock() <= deadline:
+        # Use the real monotonic clock for the blocking timeout. The injected
+        # state-machine clock may be frozen or synthetic in tests.
+        wait_timeout = self._idle + 1.0 if timeout is None else max(0.0, timeout)
+        deadline = time.monotonic() + wait_timeout
+        while time.monotonic() <= deadline:
             self.tick()
             if self.may_act():
                 return True
