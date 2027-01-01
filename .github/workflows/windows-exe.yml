@@ -30,7 +30,7 @@ jobs:
           $env:CMAKE_ARGS = "-DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON -DGGML_AVX512=OFF"
           # Build the native runtime for AVX2, explicitly disabling AVX-512
           # and host-native tuning so the artifact does not inherit the CI CPU.
-          python -m pip install --no-binary=llama-cpp-python --no-cache-dir "llama-cpp-python>=0.3.39"
+          python -m pip install --no-binary=llama-cpp-python --no-cache-dir "llama-cpp-python>=0.3.38"
           python -m pip install -e ".[dev]"
 
       - name: Verify llama.cpp text and MTMD vision runtime imports
