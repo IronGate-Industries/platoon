@@ -1,6 +1,7 @@
-"""Catalog of downloadable open-weight Qwen GGUF models, and local storage paths.
+"""Catalog of downloadable open-weight multimodal GGUF models.
 
-Sizes are approximate and shown to the user before a download starts.
+Each vision model includes its language weights and matching mmproj encoder.
+Sizes are approximate and shown before a download starts.
 
 SPDX-License-Identifier: GPL-3.0-or-later
 """
@@ -18,15 +19,15 @@ HF_BASE = "https://huggingface.co"
 @dataclass(frozen=True)
 class ModelFile:
     name: str
-    size_bytes: int  # approximate, for display only
+    size_bytes: int
 
 
 @dataclass(frozen=True)
 class ModelSpec:
-    id: str  # short name typed after `switch`, e.g. "qwen2.5-coder-7b"
-    label: str  # human-readable name shown in the numbered list
-    repo: str  # Hugging Face repo id, "owner/name"
-    files: tuple[ModelFile, ...]  # split models list every part, in order
+    id: str
+    label: str
+    repo: str
+    files: tuple[ModelFile, ...]
 
     @property
     def size_gb(self) -> float:
@@ -34,57 +35,30 @@ class ModelSpec:
 
     @property
     def primary_file(self) -> str:
-        """The file to pass to llama.cpp. For split models it is part 1;
-        llama.cpp loads the remaining parts from the same directory."""
+        """The first file is the language model passed to llama.cpp."""
         return self.files[0].name
+
+    @property
+    def mmproj_file(self) -> str | None:
+        """Return the paired multimodal projector, if this is a vision model."""
+        return next((f.name for f in self.files if f.name.startswith("mmproj-")), None)
 
     def url(self, filename: str, base: str = HF_BASE) -> str:
         return f"{base}/{self.repo}/resolve/main/{filename}"
 
 
-# Every entry is an official Qwen GGUF repo. Filenames for the first three
-# were checked against the Hugging Face file listings. The Qwen3 entries
-# follow the same naming as Qwen/Qwen3-14B-GGUF, but their exact filenames
-# were not checked; a 404 on download reports the problem instead of failing silently.
+# Official Qwen3-VL 8B Instruct GGUF. The Q4_K_M language model and Q8_0
+# vision projector filenames and approximate sizes are listed by the publisher.
+# Qwen3-VL is Apache-2.0 and supports visual GUI-agent tasks.
 CATALOG: tuple[ModelSpec, ...] = (
     ModelSpec(
-        id="qwen2.5-coder-1.5b",
-        label="Qwen2.5-Coder 1.5B (Q4_K_M)",
-        repo="Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF",
-        files=(ModelFile("qwen2.5-coder-1.5b-instruct-q4_k_m.gguf", 1_120_000_000),),
-    ),
-    ModelSpec(
-        id="qwen2.5-coder-3b",
-        label="Qwen2.5-Coder 3B (Q4_K_M)",
-        repo="Qwen/Qwen2.5-Coder-3B-Instruct-GGUF",
-        files=(ModelFile("qwen2.5-coder-3b-instruct-q4_k_m.gguf", 2_100_000_000),),
-    ),
-    ModelSpec(
-        id="qwen2.5-coder-7b",
-        label="Qwen2.5-Coder 7B (Q4_K_M)",
-        repo="Qwen/Qwen2.5-Coder-7B-Instruct-GGUF",
+        id="qwen3-vl-8b",
+        label="Qwen3-VL 8B Instruct (Q4_K_M + Q8_0 vision)",
+        repo="Qwen/Qwen3-VL-8B-Instruct-GGUF",
         files=(
-            ModelFile("qwen2.5-coder-7b-instruct-q4_k_m-00001-of-00002.gguf", 3_990_000_000),
-            ModelFile("qwen2.5-coder-7b-instruct-q4_k_m-00002-of-00002.gguf", 690_000_000),
+            ModelFile("Qwen3VL-8B-Instruct-Q4_K_M.gguf", 5_030_000_000),
+            ModelFile("mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf", 752_000_000),
         ),
-    ),
-    ModelSpec(
-        id="qwen3-4b",
-        label="Qwen3 4B (Q4_K_M)",
-        repo="Qwen/Qwen3-4B-GGUF",
-        files=(ModelFile("Qwen3-4B-Q4_K_M.gguf", 2_500_000_000),),
-    ),
-    ModelSpec(
-        id="qwen3-8b",
-        label="Qwen3 8B (Q4_K_M)",
-        repo="Qwen/Qwen3-8B-GGUF",
-        files=(ModelFile("Qwen3-8B-Q4_K_M.gguf", 5_030_000_000),),
-    ),
-    ModelSpec(
-        id="qwen3-14b",
-        label="Qwen3 14B (Q4_K_M)",
-        repo="Qwen/Qwen3-14B-GGUF",
-        files=(ModelFile("Qwen3-14B-Q4_K_M.gguf", 9_001_752_960),),
     ),
 )
 
@@ -115,9 +89,15 @@ def models_dir() -> Path:
 
 
 def model_dir(spec: ModelSpec) -> Path:
-    """Each model lives in its own folder so split parts stay together."""
+    """Each model lives in its own folder so paired files stay together."""
     return models_dir() / spec.id
 
 
 def model_file(spec: ModelSpec) -> Path:
     return model_dir(spec) / spec.primary_file
+
+
+def mmproj_file(spec: ModelSpec) -> Path | None:
+    """Path to the matching vision projector, if the spec has one."""
+    name = spec.mmproj_file
+    return model_dir(spec) / name if name else None
