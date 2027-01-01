@@ -262,9 +262,19 @@ class ToolRunner:
         from ctypes import wintypes
         user32 = ctypes.windll.user32
         kernel32 = ctypes.windll.kernel32
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.QueryFullProcessImageNameW.argtypes = [
+            wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)
+        ]
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
         matches: list[tuple[int, str]] = []
         callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
         needle = title.casefold()
+
+        def handle_value(handle) -> int:
+            return int(handle if isinstance(handle, int) else (handle.value or 0))
 
         def is_requested_process(hwnd) -> bool:
             # Avoid confusing Notepad++ or another window mentioning Notepad
@@ -295,7 +305,7 @@ class ToolRunner:
                     user32.GetWindowTextW(hwnd, buffer, length + 1)
                     caption = buffer.value
                     if needle in caption.casefold() and is_requested_process(hwnd):
-                        matches.append((int(hwnd), caption))
+                        matches.append((handle_value(hwnd), caption))
             return True
         user32.EnumWindows(callback_type(visit), 0)
         if not matches:
@@ -303,7 +313,7 @@ class ToolRunner:
         hwnd, caption = matches[0]
         user32.ShowWindow(hwnd, 9)
         user32.SetForegroundWindow(hwnd)
-        if int(user32.GetForegroundWindow() or 0) != hwnd:
+        if handle_value(user32.GetForegroundWindow()) != hwnd:
             return f"FOUND_NOT_FOCUSED: {caption}"
         return f"FOUND_FOCUSED: {caption}"
 
