@@ -22,13 +22,10 @@ import sys
 from pathlib import Path
 
 from platoon import __version__
-from platoon.bus import Message
 from platoon.model import ModelConfig, ModelRuntime
 from platoon.planner import Planner, Subtask
 from platoon.session import IO, Session
 from platoon.tasks import Tasks
-
-SYSTEM_PROMPT = "You are Platoon, a careful local coding assistant."
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -59,16 +56,6 @@ def _make_loader(args: argparse.Namespace):
         )
 
     return load
-
-
-def _stream_to_terminal(runtime, messages: list[dict[str, str]], max_tokens: int) -> str:
-    parts: list[str] = []
-    for chunk in runtime.stream(messages, max_tokens=max_tokens):
-        sys.stdout.write(chunk)
-        sys.stdout.flush()
-        parts.append(chunk)
-    sys.stdout.write("\n")
-    return "".join(parts)
 
 
 def _stub_agent_turn(sub: Subtask, inbox: list[Message]) -> list[tuple[str, str, str]]:
@@ -111,25 +98,11 @@ def handle_team(session: Session, workspace: Path, args: list[str]) -> None:
 
 
 def _normalise(line: str) -> str:
-    """Strip a leading `/` or `\\` so `switch`, `/switch` and `\\switch` all work."""
+    """Strip an optional command prefix."""
     return line[1:] if line[:1] in ("-", "/", "\\") else line
 
 
-def _chat(session: Session, history: list[dict[str, str]], raw: str) -> None:
-    history.append({"role": "user", "content": raw})
-    messages = session.prepare_messages(history)
-    try:
-        with session.tasks.run(f"Answering (reasoning amount: {session.reasoning})"):
-            reply = _stream_to_terminal(session.runtime, messages, session.reply_max_tokens)
-    except Exception as exc:
-        print(f"reply stopped: {exc}")
-        history.pop()  # drop the unanswered question so the next turn starts clean
-        return
-    history.append({"role": "assistant", "content": reply})
-
-
 def repl(session: Session, workspace: Path) -> None:
-    history: list[dict[str, str]] = [{"role": "system", "content": SYSTEM_PROMPT}]
     print(
         "platoon ready. Type `switch qwen` to pick a model, `github login` to connect GitHub, "
         "`reasoning` to set the reply size, or `team <n> \"<task>\"`. Type `quit` to exit."
@@ -158,16 +131,12 @@ def repl(session: Session, workspace: Path) -> None:
                 "  -permissions [grant 1-4]      show or change permissions\n"
                 "  -rules                        show the active safety rules\n"
                 "  -github [login|status|logout] manage GitHub connection\n"
-                "  -do <task>                    run a desktop/project task\n"
                 "  -team <n> <task>              run a team task\n"
                 "  -quit                         exit Platoon"
             )
             continue
         if command == "switch":
             session.switch(words[1:])
-            continue
-        if command == "do":
-            session.agent_command(line[len(command):].strip())
             continue
         if command == "permissions":
             session.permissions_command(words[1:])
@@ -193,7 +162,7 @@ def repl(session: Session, workspace: Path) -> None:
         if session.runtime is None:
             print("No model loaded. Type `switch qwen` to choose one.")
             continue
-        _chat(session, history, raw)
+        session.request(raw)
 
 
 def main(argv: list[str] | None = None) -> int:
