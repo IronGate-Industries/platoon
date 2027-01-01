@@ -4,6 +4,7 @@ No display, mouse or keyboard is used: the clock is fake and pynput is never
 used. SPDX-License-Identifier: GPL-3.0-or-later
 """
 
+import os
 import sys
 import time
 
@@ -203,3 +204,40 @@ def test_live_view_keeps_refreshing_frames_in_background(tmp_path, monkeypatch):
         assert tools._live_frame == f"frame-{second}"
     finally:
         tools.stop_live_view()
+
+
+def test_windows_type_text_uses_exact_clipboard_paste(tmp_path, monkeypatch):
+    control, _ = make_control()
+    control.enable_ai()
+    control.request_control()
+    tools, _ = _runner(tmp_path, control, decision=Decision.ALLOW_ONCE)
+    events = []
+    clipboard = []
+
+    class FakeKey:
+        ctrl = "CTRL"
+
+    class FakeKeyboard:
+        def press(self, key):
+            events.append(("press", key))
+
+        def release(self, key):
+            events.append(("release", key))
+
+        def type(self, text):
+            pytest.fail("Windows must paste text instead of simulating every character")
+
+    monkeypatch.setattr(ToolRunner, "_input_controllers", staticmethod(
+        lambda: (object(), FakeKeyboard(), object(), FakeKey)
+    ))
+    monkeypatch.setattr(ToolRunner, "_set_windows_clipboard_text",
+                        staticmethod(lambda value: clipboard.append(value)))
+    monkeypatch.setattr(os, "name", "nt")
+    source = 'public class Main {\\n    public static void main(String[] args) {\\n        System.out.println("Hello World");\\n    }\\n}\\n'
+    result = tools.type_text(source)
+
+    assert clipboard == [source]
+    assert events == [
+        ("press", "CTRL"), ("press", "v"), ("release", "v"), ("release", "CTRL")
+    ]
+    assert "pasted" in result
