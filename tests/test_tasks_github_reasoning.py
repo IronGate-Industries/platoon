@@ -182,7 +182,7 @@ def test_token_round_trip_and_clear(isolated_home):
 def test_github_login_verifies_then_saves(github_api, monkeypatch):
     real_verify = github.verify_token
     monkeypatch.setattr(github, "verify_token", lambda token: real_verify(token, api=github_api))
-    session, out = make_session(answers=["good"])
+    session, out = make_session(answers=["t", "good"])
     session.github_command(["login"])
     assert "Connected as octocat" in out.text
     assert github.load_token() == "good"
@@ -191,7 +191,7 @@ def test_github_login_verifies_then_saves(github_api, monkeypatch):
 def test_github_login_rejects_bad_token_and_saves_nothing(github_api, monkeypatch):
     real_verify = github.verify_token
     monkeypatch.setattr(github, "verify_token", lambda token: real_verify(token, api=github_api))
-    session, out = make_session(answers=["bad"])
+    session, out = make_session(answers=["t", "bad"])
     session.github_command(["login"])
     assert "rejected that token" in out.text
     assert github.load_token() is None
@@ -201,3 +201,74 @@ def test_github_status_when_not_connected():
     session, out = make_session()
     session.github_command(["status"])
     assert "Not connected to GitHub" in out.text
+
+
+# ---- browser sign-in (device flow) ------------------------------------------------
+
+
+def test_poll_waits_through_pending_and_slow_down():
+    responses = [
+        {"error": "authorization_pending"},
+        {"error": "slow_down"},
+        {"access_token": "gho_test"},
+    ]
+    sleeps: list[float] = []
+    token = github.poll_for_token(
+        "cid", "dev", interval=5, expires_in=900,
+        post=lambda url, data: responses.pop(0),
+        sleep=sleeps.append,
+        clock=lambda: 0.0,
+    )
+    assert token == "gho_test"
+    assert sleeps == [5, 5, 10]  # slow_down adds 5 seconds to the wait
+
+
+def test_poll_reports_denied_and_expired():
+    with pytest.raises(github.GitHubError, match="cancelled"):
+        github.poll_for_token("cid", "d", 1, 60, post=lambda url, data: {"error": "access_denied"},
+                              sleep=lambda s: None, clock=lambda: 0.0)
+    with pytest.raises(github.GitHubError, match="expired"):
+        github.poll_for_token("cid", "d", 1, 60, post=lambda url, data: {"error": "expired_token"},
+                              sleep=lambda s: None, clock=lambda: 0.0)
+
+
+def test_client_id_from_env_and_config(monkeypatch):
+    monkeypatch.delenv("SPLATOON_GITHUB_CLIENT_ID", raising=False)
+    assert github.client_id() is None
+    github.set_client_id("Iv1.abc")
+    assert github.client_id() == "Iv1.abc"
+    monkeypatch.setenv("SPLATOON_GITHUB_CLIENT_ID", "Iv1.env")
+    assert github.client_id() == "Iv1.env"
+
+
+def test_browser_login_without_client_id_explains_setup(monkeypatch):
+    monkeypatch.delenv("SPLATOON_GITHUB_CLIENT_ID", raising=False)
+    session, out = make_session(answers=["s"])
+    session.github_command(["login"])
+    assert "needs a GitHub OAuth App client ID" in out.text
+
+
+def test_browser_login_opens_link_polls_and_saves(monkeypatch):
+    opened: list[str] = []
+    monkeypatch.setenv("SPLATOON_GITHUB_CLIENT_ID", "Iv1.test")
+    monkeypatch.setattr(github, "start_device_flow", lambda cid: {
+        "device_code": "dev", "user_code": "ABCD-1234",
+        "verification_uri": "https://github.com/login/device", "interval": 1, "expires_in": 60,
+    })
+    monkeypatch.setattr(github, "poll_for_token", lambda *a, **k: "gho_ok")
+    monkeypatch.setattr(github, "verify_token", lambda token: "octocat")
+    monkeypatch.setattr("splatoon.session.webbrowser.open", lambda url: opened.append(url) or True)
+
+    session, out = make_session(answers=["s"])
+    session.github_command(["login"])
+
+    assert opened == ["https://github.com/login/device"]
+    assert "ABCD-1234" in out.text
+    assert "Connected as octocat" in out.text
+    assert github.load_token() == "gho_ok"
+
+
+def test_github_client_command_saves_id():
+    session, out = make_session()
+    session.github_command(["client", "Iv1.saved"])
+    assert github.client_id() == "Iv1.saved"

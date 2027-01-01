@@ -40,7 +40,8 @@ is saved, so the next start uses it again.
 | `switch` | Show the active model |
 | `switch qwen` | Numbered list of Qwen models; type a number to pick one |
 | `switch <id>` | Pick a model directly, for example `switch qwen3-8b` |
-| `github login` | Connect to GitHub with a personal access token (checked before it is saved) |
+| `github login` | Connect to GitHub: `s` signs in through your browser, `t` pastes a personal access token |
+| `github client <id>` | Save the GitHub OAuth App client ID that browser sign-in needs (public, not a secret) |
 | `github status` / `github logout` | Show the connection, or remove the saved token |
 | `reasoning [low\|medium\|high]` | Show or set how much the model may write per reply (256 / 1024 / 4096 tokens). For Qwen3, low turns thinking off |
 | `team <n> "<task>"` | Ask the Planner to split a task across `n` agents |
