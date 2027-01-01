@@ -10,8 +10,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 from __future__ import annotations
 
+import base64
 import subprocess
 import webbrowser
+from io import BytesIO
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -47,6 +49,7 @@ class ToolRunner:
             "list_files": self.list_files,
             "run_command": self.run_command,
             "open_url": self.open_url,
+            "screenshot": self.screenshot,
             "screen_size": self.screen_size,
             "click": self.click,
             "type_text": self.type_text,
@@ -64,7 +67,9 @@ class ToolRunner:
         if fn is None:
             return f"error: unknown tool {name!r}"
         try:
-            return _clip(fn(**args))
+            result = fn(**args)
+            # Preserve image payloads; clipping base64 would corrupt them.
+            return result if name == "screenshot" else _clip(result)
         except Denied as exc:
             return f"denied: {exc}"
         except (ToolError, ValueError, OSError, TypeError, github.GitHubError) as exc:
@@ -151,6 +156,16 @@ class ToolRunner:
             raise ToolError(f"screen control is not available here: {exc}") from exc
         pyautogui.FAILSAFE = True  # moving the mouse into a screen corner stops the automation
         return pyautogui
+
+    def screenshot(self) -> str:
+        """Capture the desktop as a compact data URI for the vision model."""
+        self._screen_gate("screen_screenshot", "capture the current desktop")
+        shot = self._pyautogui().screenshot()
+        shot.thumbnail((1600, 1200))
+        buffer = BytesIO()
+        shot.save(buffer, format="JPEG", quality=78, optimize=True)
+        encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+        return f"data:image/jpeg;base64,{encoded}"
 
     def screen_size(self) -> str:
         self._screen_gate("screen_size", "read the screen size")
