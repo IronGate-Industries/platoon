@@ -39,9 +39,18 @@ github_merge   {"number": 12}                         merge a pull request
 MAX_STEPS = 8
 
 
-def system_prompt(workspace: Path) -> str:
+def system_prompt(workspace: Path, *, screen_inspection: bool = False) -> str:
+    if screen_inspection:
+        return (
+            f"You are Platoon, a visual assistant. The project folder is {workspace}.\\n"
+            "The user asked what is visible on their screen. Describe ONLY what can actually be seen in the supplied image. "
+            "Do not guess about hidden windows, background applications, or activity. "
+            "Answer directly in plain language in 1 to 3 concise sentences. "
+            "Do not call tools, do not output JSON, and do not use DONE or any other protocol marker. "
+            "If the image is unclear, say what is unclear instead of inventing details."
+        )
     return (
-        f"You are Platoon, a local computer-use assistant. The project folder is {workspace}.\n"
+        f"You are Platoon, a local computer-use assistant. The project folder is {workspace}.\\n"
         "You can operate any visible desktop application, not just a browser. For EVERY request, first internally "
         "assess both whether the request can be handled without computer access and whether a tool would materially help. Do not use tools merely because they are available. "
         "For questions asking what is visible, open, displayed, or happening on the user's screen, answer from the supplied CURRENT LIVE SCREEN VIEW image. "
@@ -95,15 +104,30 @@ def run_agent(
         ]
     screen_inspection = bool(initial_image and re.search(r"\b(what|describe|see|show|visible|displayed|screen)\b", task, re.I))
     messages = [
-        {"role": "system", "content": system_prompt(workspace)},
+        {"role": "system", "content": system_prompt(workspace, screen_inspection=screen_inspection)},
         {"role": "user", "content": user_content},
     ]
     for step in range(1, max_steps + 1):
         if should_stop and should_stop():
             return "stopped by you (Shift+Alt+R)"
         reply = generate(messages)
-        messages.append({"role": "assistant", "content": reply})
         kind = parse_reply(reply)
+
+        # A screen-inspection request is a vision question, not an agent task.
+        # Accept ordinary prose as the final answer and never enter the tool
+        # protocol loop: malformed output previously caused repeated prompts
+        # and screenshot captures instead of describing the image.
+        if screen_inspection:
+            if kind[0] == "done":
+                return kind[1]
+            if kind[0] == "invalid" and reply.strip():
+                return reply.strip()
+            return (
+                "I couldn't describe the screen: the model returned a tool request "
+                "instead of a visual description. No desktop or project tools were run."
+            )
+
+        messages.append({"role": "assistant", "content": reply})
         if kind[0] == "done":
             return kind[1]
         if kind[0] == "invalid":
