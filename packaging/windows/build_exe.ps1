@@ -13,6 +13,8 @@ python -m PyInstaller --noconfirm --onefile --console `
     --name platoon `
     --paths src `
     --collect-all llama_cpp `
+    --collect-all pyautogui `
+    --collect-all pynput `
     src\platoon\__main__.py
 
 Write-Host "Built: $(Resolve-Path dist\platoon.exe)"

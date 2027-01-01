@@ -15,13 +15,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 from __future__ import annotations
 
+import base64
 import json
 import os
+import re
+import subprocess
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
+from pathlib import Path
+from urllib.parse import quote
 
 from platoon.catalog import data_dir
 from platoon.config import load_config, save_config
@@ -196,3 +201,96 @@ def clear_token() -> None:
         token_file().unlink()
     except OSError:
         pass
+
+
+# ---- repository access for the AI tools ------------------------------------------
+
+
+def parse_remote(url: str) -> tuple[str, str]:
+    """Return (owner, repo) from a GitHub https or ssh remote URL."""
+    m = re.search(r"github\.com[:/]([^/\s]+)/([^/\s]+?)(?:\.git)?/?$", url.strip())
+    if not m:
+        raise GitHubError(f"origin is not a GitHub repository: {url.strip()}")
+    return m.group(1), m.group(2)
+
+
+def repo_from_workspace(workspace: Path) -> tuple[str, str]:
+    try:
+        out = subprocess.run(
+            ["git", "remote", "get-url", "origin"],
+            cwd=workspace, capture_output=True, text=True, timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise GitHubError(f"could not read the git remote: {exc}") from exc
+    if out.returncode != 0:
+        raise GitHubError("this folder has no git remote named origin")
+    return parse_remote(out.stdout)
+
+
+def api_request(method: str, path: str, token: str, body: dict | None = None, api: str = API):
+    data = json.dumps(body).encode() if body is not None else None
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "platoon/0.1",
+    }
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(f"{api}{path}", data=data, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            raw = resp.read()
+    except urllib.error.HTTPError as exc:
+        detail = ""
+        try:
+            detail = json.loads(exc.read()).get("message", "")
+        except (ValueError, AttributeError):
+            pass
+        raise GitHubError(f"GitHub {method} {path} failed: HTTP {exc.code} {detail}".rstrip()) from exc
+    except urllib.error.URLError as exc:
+        raise GitHubError(f"network error: {exc.reason}") from exc
+    return json.loads(raw) if raw else {}
+
+
+def list_open_issues(owner: str, repo: str, token: str, api: str = API) -> list[dict]:
+    return api_request("GET", f"/repos/{owner}/{repo}/issues?state=open&per_page=20", token, api=api)
+
+
+def read_repo_file(owner: str, repo: str, path: str, token: str, api: str = API) -> str:
+    data = api_request("GET", f"/repos/{owner}/{repo}/contents/{quote(path)}", token, api=api)
+    if not isinstance(data, dict) or "content" not in data:
+        raise GitHubError(f"{path} is not a file in {owner}/{repo}")
+    return base64.b64decode(data["content"]).decode("utf-8", errors="replace")
+
+
+def open_pull_request(owner, repo, token, title, head, base, body, api: str = API) -> dict:
+    return api_request(
+        "POST", f"/repos/{owner}/{repo}/pulls", token,
+        {"title": title, "head": head, "base": base, "body": body}, api=api,
+    )
+
+
+def merge_pull_request(owner, repo, number: int, token, api: str = API) -> dict:
+    return api_request("PUT", f"/repos/{owner}/{repo}/pulls/{int(number)}/merge", token, {}, api=api)
+
+
+_BRANCH = re.compile(r"^[A-Za-z0-9._/-]{1,200}$")
+
+
+def push_branch(workspace: Path, branch: str, token: str) -> str:
+    """Push `branch` to origin. The token is sent in a header, never stored in the remote URL."""
+    if not _BRANCH.match(branch) or ".." in branch:
+        raise GitHubError(f"not a valid branch name: {branch!r}")
+    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+    cmd = [
+        "git", "-c", f"http.https://github.com/.extraheader=AUTHORIZATION: basic {basic}",
+        "push", "-u", "origin", branch,
+    ]
+    try:
+        proc = subprocess.run(cmd, cwd=workspace, capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise GitHubError(f"push failed: {exc}") from exc
+    if proc.returncode != 0:
+        raise GitHubError(("push failed: " + (proc.stderr.strip() or "unknown error"))[-500:])
+    return (proc.stderr.strip() or "pushed").splitlines()[-1]

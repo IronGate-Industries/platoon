@@ -26,7 +26,13 @@ from platoon.reasoning import (
     max_tokens,
     thinking_directive,
 )
+from platoon import ui
+from platoon.agent import run_agent
+from platoon.control import Control, Watcher
+from platoon.permissions import Decision, Permissions, Request, Tier
+from platoon.rules import load_rules, rules_path
 from platoon.tasks import Tasks
+from platoon.tools import ToolRunner
 
 LoaderFn = Callable[[Path], Any]  # path -> runtime with .stream(messages, max_tokens)
 
@@ -53,8 +59,11 @@ class Session:
         loader: LoaderFn,
         download_fn: Callable[..., None] = download,
         tasks: Tasks | None = None,
+        workspace: Path | None = None,
     ) -> None:
         self.io = io
+        self.workspace = (workspace or Path.cwd()).resolve()
+        self.control = Control()
         self._loader = loader
         self._download = download_fn
         self.tasks = tasks or Tasks(io.write, interactive=False)
@@ -112,6 +121,94 @@ class Session:
         self.reasoning = level
         save_config({"reasoning": level})
         self.io.say(f"Reasoning amount set to {level} (up to {LEVELS[level]} tokens per reply).")
+
+    # ---- permissions, rules and the agent ------------------------------
+
+    def _load_granted(self) -> Tier:
+        saved = load_config().get("granted_tier")
+        if isinstance(saved, int) and 1 <= saved <= 4:
+            return Tier(saved)
+        return Tier(load_rules().granted_tier)
+
+    def permissions_command(self, args: list[str]) -> None:
+        if args[:1] == ["grant"] and len(args) == 2 and args[1] in ("1", "2", "3", "4"):
+            tier = Tier(int(args[1]))
+            save_config({"granted_tier": int(tier)})
+            self.io.say(f"Granted tier {int(tier)}: {tier.label}.")
+            return
+        granted = self._load_granted()
+        self.io.say(f"Granted tier {int(granted)}: {granted.label}.")
+        for t in Tier:
+            if t > granted:
+                self.io.say(f"  tier {int(t)} ({t.label}) must be approved each time it is needed")
+        self.io.say("Change it with `permissions grant <1-4>`.")
+
+    def rules_command(self) -> None:
+        rules = load_rules()
+        self.io.say(f"Rules file: {rules_path()}")
+        self.io.say(f"Commands that run without asking in the project: {', '.join(sorted(rules.project_commands))}")
+        self.io.say(f"GitHub: {rules.github}")
+        self.io.say("Edit the file to change these. Blocked commands are never allowed.")
+
+    def _ask_approval(self, req: Request) -> Decision:
+        tier = f"tier {int(req.tier)}" if req.tier is not None else "GitHub"
+        self.io.say(f"Permission needed ({tier}): {req.action}: {req.detail}")
+        answer = self.io.ask("[1] allow for this session  [2] allow once  [3] deny: ").strip()
+        if answer == "1":
+            return Decision.ALLOW_SESSION
+        if answer == "2":
+            return Decision.ALLOW_ONCE
+        return Decision.DENY
+
+    def agent_command(self, task: str) -> None:
+        if self.runtime is None:
+            self.io.say("No model loaded. Type `switch qwen` first.")
+            return
+        if not task.strip():
+            self.io.say('usage: do <task>  (for example: do "add a test for the parser")')
+            return
+        rules = load_rules()
+        granted = self._load_granted()
+        approver = ui.ask_gui if ui.gui_available() else self._ask_approval
+        perms = Permissions(granted, approver=approver)
+        tools = ToolRunner(self.workspace, perms, rules, control=self.control)
+        runtime = self.runtime
+
+        banner = watcher = None
+        self.control.enable_ai()
+        try:
+            if granted >= Tier.SCREEN:
+                banner = ui.Banner(self.control)
+                banner.start()
+                watcher = self._start_watcher()
+
+            def generate(messages):
+                return runtime.complete(messages, max_tokens=self.reply_max_tokens)
+
+            with self.tasks.run(f'Working on "{task[:60]}"', live=False):
+                summary = run_agent(
+                    task, generate, tools, self.workspace, self.io.say,
+                    should_stop=lambda: self.control.stop_requested,
+                )
+        except Exception as exc:
+            self.io.say(f"The agent stopped: {exc}")
+            return
+        finally:
+            self.control.disable_ai()
+            if watcher is not None:
+                watcher.stop()
+            if banner is not None:
+                banner.stop()
+        self.io.say(f"Result: {summary}")
+
+    def _start_watcher(self) -> Watcher | None:
+        try:
+            import pyautogui
+        except Exception:
+            return None  # screen tools report the problem when used
+        watcher = Watcher(self.control, position=lambda: tuple(pyautogui.position()))
+        watcher.start()
+        return watcher
 
     # ---- GitHub command -------------------------------------------------
 
