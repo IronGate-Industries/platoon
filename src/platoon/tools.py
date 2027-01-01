@@ -153,9 +153,11 @@ class ToolRunner:
             if not self._requested_screen_control:
                 self.control.request_control()
                 self._requested_screen_control = True
-            if not self.control.may_act():
+            if not self.control.may_act() and not self.control.wait_for_ai():
+                if self.control.stop_requested:
+                    raise ToolError("you took control and stopped Platoon")
                 raise ToolError(
-                    "you have control right now. Platoon resumes after 15 seconds without mouse movement"
+                    "could not obtain desktop control; make sure the mouse is idle for 15 seconds"
                 )
 
     @staticmethod
