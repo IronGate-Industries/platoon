@@ -182,13 +182,23 @@ class Session:
                 banner.start()
                 watcher = self._start_watcher()
 
+            # Give the model a fresh view of the primary display at the start
+            # of each request. The agent decides whether that view or any action is relevant.
+            live_image = None
+            if granted >= Tier.SCREEN:
+                try:
+                    live_image = tools.screenshot()
+                except Exception as exc:
+                    self.io.say(f"Live screen view unavailable: {exc}")
+
             def generate(messages):
                 return runtime.complete(messages, max_tokens=self.reply_max_tokens)
 
-            with self.tasks.run(f'Working on "{task[:60]}"', live=False):
+            with self.tasks.run(f'Processing "{task[:60]}"', live=False):
                 summary = run_agent(
                     task, generate, tools, self.workspace, self.io.say,
                     should_stop=lambda: self.control.stop_requested,
+                    initial_image=live_image,
                 )
         except Exception as exc:
             self.io.say(f"The agent stopped: {exc}")
