@@ -194,6 +194,9 @@ class Session:
             live_image = None
             if granted >= Tier.SCREEN:
                 try:
+                    # Keep a continuously refreshed desktop feed running while
+                    # the model reasons; every consumer reads its newest frame.
+                    tools.start_live_view()
                     live_image = tools.screenshot()
                 except Exception as exc:
                     self.io.say(f"Live screen view unavailable: {exc}")
@@ -219,6 +222,7 @@ class Session:
             self.io.say(f"The agent stopped: {exc}")
             return
         finally:
+            tools.stop_live_view()
             self.control.disable_ai()
             if watcher is not None:
                 watcher.stop()
