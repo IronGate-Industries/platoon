@@ -22,7 +22,7 @@ write_file     {"path": "src/app.py", "content": "…"}   create or overwrite a 
 list_files     {"path": "."}                          list a folder in the project
 run_command    {"command": "pytest -q"}               run a shell command in the project folder
 open_url       {"url": "https://example.com"}         open a web page in the browser
-screenshot     {}                                   inspect the current desktop (image returned to you)
+screenshot     {}                                   capture a fresh frame of the primary display
 screen_size    {}                                   the screen size, for example 1920x1080
 click         {"x": 500, "y": 300, "button": "left"}
 type_text     {"text": "hello"}                    type text where the cursor is
@@ -43,7 +43,7 @@ def system_prompt(workspace: Path) -> str:
     return (
         f"You are Platoon, a local computer-use assistant. The project folder is {workspace}.\n"
         "You can operate any visible desktop application, not just a browser. For EVERY request, first internally "
-        "assess whether using the computer is actually necessary. Do not use tools merely because they are available. "
+        "assess both whether the request can be handled without computer access and whether a tool would materially help. Do not use tools merely because they are available. "
         "If the request can be answered or completed without interacting with the computer, answer directly with DONE. "
         "If computer interaction is necessary, use the current live screen image when available, then use tools and "
         "verify the result with a fresh screenshot after actions. Coordinates are pixels from the top-left of the image. "
