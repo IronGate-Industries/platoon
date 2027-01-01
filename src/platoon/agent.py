@@ -182,7 +182,7 @@ def run_agent(
                 "Notepad is already open, but Windows did not allow Platoon to focus it. "
                 "No keystrokes were sent; bring Notepad to the foreground and try again."
             )
-        if window == "NOT_FOUND":
+        if window == "NOT_OPEN":
             result = tools.call("hotkey", {"keys": ["win", "r"]})
             if result.startswith(("error:", "denied:")):
                 return f"could not open the Windows Run dialog: {result}"
