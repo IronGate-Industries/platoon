@@ -150,16 +150,16 @@ def repl(session: Session, workspace: Path) -> None:
             return
         if command in ("help", "-h", "--help"):
             print(
-                "Commands:\\n"
-                "  -help                         show this help\\n"
-                "  -switch                       show the active model\\n"
-                "  -switch qwen                  choose/download a Qwen model\\n"
-                "  -reasoning [low|medium|high]  show or set reasoning amount\\n"
-                "  -permissions [grant 1-4]      show or change permissions\\n"
-                "  -rules                        show the active safety rules\\n"
-                "  -github [login|status|logout] manage GitHub connection\\n"
-                "  -do <task>                    run a desktop/project task\\n"
-                "  -team <n> <task>              run a team task\\n"
+                "Commands:\n"
+                "  -help                         show this help\n"
+                "  -switch                       show the active model\n"
+                "  -switch qwen                  choose/download a Qwen model\n"
+                "  -reasoning [low|medium|high]  show or set reasoning amount\n"
+                "  -permissions [grant 1-4]      show or change permissions\n"
+                "  -rules                        show the active safety rules\n"
+                "  -github [login|status|logout] manage GitHub connection\n"
+                "  -do <task>                    run a desktop/project task\n"
+                "  -team <n> <task>              run a team task\n"
                 "  -quit                         exit Platoon"
             )
             continue
