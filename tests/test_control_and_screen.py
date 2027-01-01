@@ -60,6 +60,7 @@ def test_control_returns_to_ai_after_fifteen_idle_seconds():
 def test_user_movement_restarts_the_idle_count():
     control, clock = make_control()
     control.enable_ai()
+    control.request_control()
     control.user_moved()
     clock.now = 10.0
     control.user_moved()  # still moving at 10 s
@@ -105,7 +106,9 @@ def test_enable_ai_again_clears_the_stop():
     control, _ = make_control()
     control.escape()
     control.enable_ai()
-    assert control.may_act() and not control.stop_requested
+    assert not control.may_act() and not control.stop_requested
+    control.request_control()
+    assert control.may_act()
 
 
 def test_status_text_names_the_owner():
