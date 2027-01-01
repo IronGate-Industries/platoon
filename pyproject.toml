@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "splatoon"
+version = "0.1.0"
+description = "Open-source AI coding CLI that runs local Qwen GGUF models in-process."
+readme = "README.md"
+license = { text = "GPL-3.0-or-later" }
+requires-python = ">=3.10"
+dependencies = [
+    # Embedded llama.cpp bindings. Installed with GPU support via CMAKE_ARGS
+    # (see README). No external server is ever started.
+    "llama-cpp-python>=0.2.90",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+splatoon = "splatoon.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
