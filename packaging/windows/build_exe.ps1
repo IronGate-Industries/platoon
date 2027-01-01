@@ -21,6 +21,7 @@ python -m PyInstaller --noconfirm --onefile --console `
     --collect-all llama_cpp `
     --collect-all pynput `
     --collect-all mss `
+    --collect-all PIL `
     src\platoon\__main__.py
 
 Write-Host "Built: $(Resolve-Path dist\platoon.exe)"
