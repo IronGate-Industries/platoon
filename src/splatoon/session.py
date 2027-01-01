@@ -9,6 +9,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 from __future__ import annotations
 
 import getpass
+import webbrowser
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -118,15 +119,66 @@ class Session:
         sub = args[0].lower() if args else "status"
         if sub == "login":
             self._github_login()
+        elif sub == "client" and len(args) == 2:
+            github.set_client_id(args[1])
+            self.io.say("Saved the GitHub OAuth client ID. Type `github login` and choose s to sign in.")
         elif sub == "status":
             self._github_status()
         elif sub == "logout":
             github.clear_token()
             self.io.say("Disconnected from GitHub. The saved token was removed.")
         else:
-            self.io.say("usage: github login | github status | github logout")
+            self.io.say("usage: github login | github status | github logout | github client <id>")
 
     def _github_login(self) -> None:
+        choice = self.io.ask(
+            "Sign in with your browser [s], or paste a personal access token [t]? "
+        ).strip().lower()
+        if choice in ("s", "sign in", "signin", "browser"):
+            self._github_browser_login()
+        elif choice in ("t", "token"):
+            self._github_token_login()
+        else:
+            self.io.say("Cancelled.")
+
+    def _github_browser_login(self) -> None:
+        cid = github.client_id()
+        if not cid:
+            self.io.say(
+                "Browser sign-in needs a GitHub OAuth App client ID with Device Flow enabled. "
+                "Create one at https://github.com/settings/developers, then type "
+                "`github client <id>`. Or paste a token with `github login` and t."
+            )
+            return
+        try:
+            with self.tasks.run("Starting GitHub sign-in", live=True):
+                info = github.start_device_flow(cid)
+        except github.GitHubError as exc:
+            self.io.say(str(exc))
+            return
+        url = info.get("verification_uri") or "https://github.com/login/device"
+        self.io.say(f"Enter this code on GitHub: {info['user_code']}")
+        self.io.say(f"Opening {url} ...")
+        try:
+            webbrowser.open(url)
+        except Exception:
+            pass  # no browser here: the link above is enough
+        try:
+            with self.tasks.run("Waiting for you to approve in the browser", live=True):
+                token = github.poll_for_token(
+                    cid,
+                    info["device_code"],
+                    int(info.get("interval", 5)),
+                    int(info.get("expires_in", 900)),
+                )
+                login = github.verify_token(token)
+        except github.GitHubError as exc:
+            self.io.say(str(exc))
+            return
+        where = github.save_token(token)
+        self.io.say(f"Connected as {login}. Token stored in {where}.")
+
+    def _github_token_login(self) -> None:
         self.io.say(
             "Create a fine-grained token at https://github.com/settings/personal-access-tokens "
             "with read and write access to the repositories you want Splatoon to use."
