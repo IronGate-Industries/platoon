@@ -53,6 +53,8 @@ class ToolRunner:
             "screenshot": self.screenshot,
             "screen_size": self.screen_size,
             "click": self.click,
+            "move_mouse": self.move_mouse,
+            "drag": self.drag,
             "type_text": self.type_text,
             "press_key": self.press_key,
             "hotkey": self.hotkey,
@@ -213,6 +215,38 @@ class ToolRunner:
             mouse.position = (desktop_x, desktop_y)
             mouse.click({"left": buttons.left, "right": buttons.right, "middle": buttons.middle}[button])
         return f"clicked at screen position {x},{y}"
+
+    def move_mouse(self, x: int, y: int) -> str:
+        """Move the real desktop pointer to screenshot-relative coordinates."""
+        self._screen_gate("screen_move_mouse", f"move pointer to {x},{y}")
+        mouse, _, _, _ = self._input_controllers()
+        origin_x, origin_y = getattr(self, "_screen_origin", (0, 0))
+        scale_x, scale_y = self._screenshot_scale
+        desktop_x = origin_x + round(int(x) * scale_x)
+        desktop_y = origin_y + round(int(y) * scale_y)
+        with self.control.ai_action():
+            mouse.position = (desktop_x, desktop_y)
+        return f"moved mouse to screen position {x},{y}"
+
+    def drag(self, x: int, y: int, to_x: int, to_y: int, button: str = "left") -> str:
+        """Drag a desktop control from one screenshot-relative point to another."""
+        if button not in ("left", "right", "middle"):
+            raise ToolError("button must be left, right or middle")
+        self._screen_gate("screen_drag", f"drag from {x},{y} to {to_x},{to_y}")
+        mouse, _, buttons, _ = self._input_controllers()
+        origin_x, origin_y = getattr(self, "_screen_origin", (0, 0))
+        scale_x, scale_y = self._screenshot_scale
+        start = (origin_x + round(int(x) * scale_x), origin_y + round(int(y) * scale_y))
+        end = (origin_x + round(int(to_x) * scale_x), origin_y + round(int(to_y) * scale_y))
+        selected = {"left": buttons.left, "right": buttons.right, "middle": buttons.middle}[button]
+        with self.control.ai_action():
+            mouse.position = start
+            mouse.press(selected)
+            try:
+                mouse.position = end
+            finally:
+                mouse.release(selected)
+        return f"dragged from screen position {x},{y} to {to_x},{to_y}"
 
     def type_text(self, text: str) -> str:
         self._screen_gate("screen_type", f"type {len(text)} characters")
