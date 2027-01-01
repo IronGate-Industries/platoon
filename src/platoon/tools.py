@@ -43,6 +43,7 @@ class ToolRunner:
         self.rules = rules
         self.control = control
         self._screenshot_scale = (1.0, 1.0)
+        self._requested_screen_control = False
         self._table: dict[str, Callable[..., str]] = {
             "read_file": self.read_file,
             "write_file": self.write_file,
@@ -144,10 +145,16 @@ class ToolRunner:
         if self.control is None:
             raise ToolError("screen control is not available in this session")
         self.perm.require(Request(action, Tier.SCREEN, detail))
-        if not self.control.may_act():
-            raise ToolError(
-                "you have control right now. Platoon resumes after 15 seconds without mouse movement"
-            )
+        # Viewing the display is read-only. Only request mouse/keyboard control
+        # when the model has actually chosen an input action.
+        if action not in ("screen_screenshot", "screen_size"):
+            if not self._requested_screen_control:
+                self.control.request_control()
+                self._requested_screen_control = True
+            if not self.control.may_act():
+                raise ToolError(
+                    "you have control right now. Platoon resumes after 15 seconds without mouse movement"
+                )
 
     @staticmethod
     def _input_controllers():
