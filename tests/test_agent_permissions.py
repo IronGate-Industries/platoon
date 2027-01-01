@@ -292,15 +292,38 @@ def test_agent_receives_the_live_screen_frame(project):
     assert user_content[1]["image_url"]["url"].startswith("data:image/png;base64,")
 
 
-def test_screen_question_does_not_fall_back_to_project_files(project):
+def test_screen_question_accepts_plain_language_without_done_marker(project):
     tools, _ = runner(project)
+    calls = []
+
+    def generate(messages):
+        calls.append(messages)
+        return "I can see a browser window with a GitHub repository open."
+
     summary = run_agent(
         "what do you see on my screen?",
-        lambda messages: '{"tool": "list_files", "args": {"path": "."}}',
-        tools, project, say=lambda s: None,
+        generate, tools, project, say=lambda s: None,
         initial_image="data:image/jpeg;base64,ZmFrZQ==",
     )
-    assert "could not interpret the live screen image" in summary
+    assert summary == "I can see a browser window with a GitHub repository open."
+    assert len(calls) == 1  # no invalid-reply retry or screenshot loop
+
+
+def test_screen_question_never_executes_a_tool_request(project):
+    tools, _ = runner(project)
+    calls = []
+
+    def generate(messages):
+        calls.append(messages)
+        return '{"tool": "list_files", "args": {"path": "."}}'
+
+    summary = run_agent(
+        "what do you see on my screen?",
+        generate, tools, project, say=lambda s: None,
+        initial_image="data:image/jpeg;base64,ZmFrZQ==",
+    )
+    assert "returned a tool request" in summary
+    assert len(calls) == 1
 
 def test_agent_recovers_from_a_non_tool_reply(project):
     tools, _ = runner(project)
