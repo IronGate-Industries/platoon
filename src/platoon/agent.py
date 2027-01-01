@@ -11,8 +11,8 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
-from typing import Any
 from pathlib import Path
+from typing import Any
 
 from platoon.tools import ToolRunner
 
@@ -26,7 +26,8 @@ screenshot     {}                                   inspect the current desktop 
 screen_size    {}                                   the screen size, for example 1920x1080
 click         {"x": 500, "y": 300, "button": "left"}
 type_text     {"text": "hello"}                    type text where the cursor is
-press_key     {"key": "enter"}                    one of: enter, tab, esc, backspace, delete, space, arrows, home, end, pageup, pagedown
+press_key     {"key": "enter"}                    press one key
+hotkey         {"keys": ["ctrl", "t"]}             press a key combination
 scroll        {"amount": -5}                       negative scrolls down
 github_issues  {}                                     list open issues in this repository
 github_read_file {"path": "README.md"}                read a file from the repository on GitHub
@@ -110,5 +111,5 @@ def run_agent(
                 ],
             })
         else:
-            messages.append({"role": "user", "content": f"TOOL RESULT ({name}):\\n{result}"})
+            messages.append({"role": "user", "content": f"TOOL RESULT ({name}):\n{result}"})
     return f"stopped after {max_steps} steps without finishing"
