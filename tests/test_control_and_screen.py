@@ -1,7 +1,7 @@
 """Tests for screen control handoff, the escape key, and the screen tool gates.
 
-No display, mouse or keyboard is used: the clock is fake and pyautogui is never
-imported. SPDX-License-Identifier: GPL-3.0-or-later
+No display, mouse or keyboard is used: the clock is fake and pynput is never
+used. SPDX-License-Identifier: GPL-3.0-or-later
 """
 
 import sys
@@ -140,7 +140,7 @@ def test_screen_tools_report_a_missing_mss(tmp_path, monkeypatch):
     control.enable_ai()
     tools, seen = _runner(tmp_path, control)
     result = tools.call("screenshot", {})
-    assert "not available here" in result
+    assert "could not capture the live screen" in result
     assert seen == []  # the screen tier is inside the project tier, so no prompt
 
 
