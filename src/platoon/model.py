@@ -1,7 +1,8 @@
-"""In-process Qwen GGUF runtime with optional multimodal vision support.
+"""In-process GGUF runtime with optional MTMD vision support.
 
-Vision models are loaded with their paired mmproj GGUF through llama-cpp-python's
-MTMD support. No remote inference server or external AI API is used.
+Vision models use llama-cpp-python's MTMDChatHandler. The handler owns the
+multimodal projector and converts OpenAI-style image_url message parts into
+llama.cpp multimodal input.
 
 SPDX-License-Identifier: GPL-3.0-or-later
 """
@@ -30,6 +31,17 @@ class ModelConfig:
     temperature: float = 0.7
     top_p: float = 0.9
     mmproj_path: Path | None = None
+
+
+def _contains_image(messages: list[dict[str, Any]]) -> bool:
+    for message in messages:
+        content = message.get("content")
+        if isinstance(content, list) and any(
+            isinstance(part, dict) and part.get("type") in ("image_url", "input_image")
+            for part in content
+        ):
+            return True
+    return False
 
 
 class ModelRuntime:
@@ -61,30 +73,40 @@ class ModelRuntime:
             "n_ctx": config.n_ctx,
             "n_gpu_layers": config.n_gpu_layers,
             "n_threads": config.n_threads,
-            "chat_format": None,
             "verbose": False,
         }
+
+        self.vision_enabled = mmproj_path is not None
         if mmproj_path is not None:
-            # llama-cpp-python's MTMD integration uses the model's embedded
-            # chat template and routes image_url content through libmtmd.
-            kwargs["mmproj_path"] = str(mmproj_path)
-        try:
-            self._llm = Llama(**kwargs)
-        except TypeError as exc:
-            if mmproj_path is not None:
+            try:
+                from llama_cpp.llama_chat_format import MTMDChatHandler
+            except (ImportError, ModuleNotFoundError) as exc:
                 raise RuntimeError(
-                    "This vision model needs a newer llama-cpp-python build with "
-                    "MTMD/mmproj support. Upgrade llama-cpp-python and reinstall it "
-                    "with the same GPU backend."
+                    "A vision projector is installed, but this llama-cpp-python build "
+                    "does not include MTMD vision support. Rebuild Platoon with "
+                    "llama-cpp-python 0.3.39 or newer and MTMD enabled."
                 ) from exc
-            raise
+
+            # IMPORTANT: mmproj_path is NOT a Llama() constructor argument in the
+            # upstream Python API. It must be attached through the MTMD handler.
+            kwargs["chat_handler"] = MTMDChatHandler(
+                clip_model_path=str(mmproj_path),
+                verbose=False,
+            )
+
+        self._llm = Llama(**kwargs)
 
     @property
     def n_gpu_layers(self) -> int:
         return self._config.n_gpu_layers
 
     def stream(self, messages: list[dict[str, Any]], max_tokens: int = 1024) -> Iterator[str]:
-        """Yield text chunks. A message may contain text and image_url content parts."""
+        """Yield text chunks. Image messages require a loaded MTMD projector."""
+        if _contains_image(messages) and not self.vision_enabled:
+            raise RuntimeError(
+                "This model has no vision projector loaded. Install the matching "
+                "mmproj GGUF and restart Platoon before sending images."
+            )
         with self._lock:
             chunks = self._llm.create_chat_completion(
                 messages=messages,
