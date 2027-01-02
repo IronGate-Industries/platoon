@@ -130,6 +130,42 @@ class Session:
         save_config({"reasoning": level})
         self.io.say(f"Reasoning amount set to {level} (up to {LEVELS[level]} tokens per reply).")
 
+    def _activity_event(self, event: dict[str, Any]) -> None:
+        """Render the agent's observable work; model-private reasoning is not logged."""
+        kind = event.get("event")
+        step = event.get("step")
+        prefix = f"  [{step}] " if step is not None else "  "
+        if kind == "task_started":
+            self.io.say(f"Activity: {event.get('task', 'Task started')}")
+        elif kind == "model_started":
+            self.io.say(f"{prefix}Model is processing the task...")
+        elif kind == "model_finished":
+            detail = f"{event.get('duration', 0):.1f}s"
+            if event.get("response_kind") == "tool":
+                self.io.say(f"{prefix}Model selected tool: {event.get('requested_tool')} ({detail})")
+            else:
+                self.io.say(f"{prefix}Model returned {event.get('response_kind')} ({detail})")
+        elif kind == "invalid_response":
+            self.io.say(f"{prefix}Model response needs correction: {event.get('response', '')}")
+        elif kind == "tool_started":
+            self.io.say(f"{prefix}Running {event.get('tool')} {event.get('args', {})}")
+        elif kind == "tool_finished":
+            self.io.say(
+                f"{prefix}{event.get('tool')} {event.get('status')} "
+                f"in {event.get('duration', 0):.1f}s"
+            )
+            result = event.get("result", "")
+            if result:
+                self.io.say(f"      Result: {result}")
+        elif kind == "model_failed":
+            self.io.say(f"{prefix}Model failed: {event.get('error', 'unknown error')}")
+        elif kind == "task_completed":
+            self.io.say(f"  Task completed in {event.get('duration', 0):.1f}s")
+        elif kind == "task_failed":
+            self.io.say(f"  Task stopped: {event.get('reason', 'unknown reason')}")
+        elif kind == "task_stopped":
+            self.io.say(f"  {event.get('reason', 'Task stopped')}")
+
     # ---- permissions, rules and the agent ------------------------------
 
     def _load_granted(self) -> Tier:
@@ -224,6 +260,7 @@ class Session:
                     task, generate, tools, self.workspace, self.io.say,
                     should_stop=lambda: self.control.stop_requested,
                     initial_image=live_image,
+                    on_activity=self._activity_event,
                 )
         except Exception as exc:
             self.io.say(f"The agent stopped: {exc}")
