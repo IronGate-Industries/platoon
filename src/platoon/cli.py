@@ -17,6 +17,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 from __future__ import annotations
 
 import argparse
+import ctypes
+import os
 import shlex
 import sys
 from pathlib import Path
@@ -40,9 +42,61 @@ def build_parser() -> argparse.ArgumentParser:
         help="layers to offload to GPU (-1 = all, 0 = CPU only)",
     )
     p.add_argument("--threads", type=int, default=None, help="CPU threads for inference")
+    p.add_argument(
+        "--diagnose-console", action="store_true",
+        help="print Windows console handle diagnostics before and after model loading",
+    )
     p.add_argument("--workspace", type=Path, default=Path.cwd(), help="project directory")
     p.add_argument("--version", action="version", version=f"platoon {__version__}")
     return p
+
+
+
+def _console_diagnostics(stage: str) -> None:
+    """Print standard-stream and Win32 console state without changing it."""
+    print(f"[console-diagnostic] {stage}", flush=True)
+    for name, stream in (("stdin", sys.stdin), ("stdout", sys.stdout), ("stderr", sys.stderr)):
+        try:
+            fd = stream.fileno()
+            isatty = stream.isatty()
+            details = f"fd={fd} isatty={isatty} closed={stream.closed}"
+            if sys.platform == "win32":
+                import msvcrt
+
+                try:
+                    handle = msvcrt.get_osfhandle(fd)
+                    details += f" crt_handle=0x{handle & ((1 << 64) - 1):X}"
+                except (OSError, ValueError) as exc:
+                    details += f" crt_handle_error={type(exc).__name__}: {exc}"
+        except (AttributeError, OSError, ValueError) as exc:
+            details = f"stream_error={type(exc).__name__}: {exc}"
+        print(f"  {name}: {details}", flush=True)
+
+    if sys.platform != "win32":
+        return
+
+    try:
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.GetStdHandle.argtypes = [wintypes.DWORD]
+        kernel32.GetStdHandle.restype = wintypes.HANDLE
+        kernel32.GetConsoleMode.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        kernel32.GetConsoleMode.restype = wintypes.BOOL
+        for name, std_id in (("stdin", -10), ("stdout", -11), ("stderr", -12)):
+            handle = kernel32.GetStdHandle(ctypes.c_ulong(std_id).value)
+            mode = wintypes.DWORD()
+            valid = bool(handle) and handle != wintypes.HANDLE(-1).value
+            is_console = bool(valid and kernel32.GetConsoleMode(handle, ctypes.byref(mode)))
+            error = ctypes.get_last_error()
+            value = int(handle) if valid else 0
+            print(
+                f"  win32_{name}: handle=0x{value:X} valid={valid} "
+                f"console={is_console}" + (f" mode=0x{mode.value:X}" if is_console else f" last_error={error}"),
+                flush=True,
+            )
+    except Exception as exc:
+        print(f"  win32_console_probe_error={type(exc).__name__}: {exc}", flush=True)
 
 
 def _make_loader(args: argparse.Namespace):
@@ -177,8 +231,14 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.write(text)
         sys.stdout.flush()
 
+    if args.diagnose_console:
+        _console_diagnostics("before session/model initialization")
+
     io = IO(write=write, ask=input)
     session = Session(io, loader=_make_loader(args), tasks=Tasks(write), workspace=workspace)
+
+    if args.diagnose_console:
+        _console_diagnostics("immediately before model loading")
 
     if args.model:
         if not args.model.is_file():
@@ -192,5 +252,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         session.restore_last_model()
 
+    if args.diagnose_console:
+        _console_diagnostics("after model loading, before prompt")
     repl(session, workspace)
     return 0
