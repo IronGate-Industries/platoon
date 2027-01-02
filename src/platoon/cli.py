@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import argparse
 import ctypes
-import os
 import shlex
 import sys
 from pathlib import Path
@@ -49,7 +48,6 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--workspace", type=Path, default=Path.cwd(), help="project directory")
     p.add_argument("--version", action="version", version=f"platoon {__version__}")
     return p
-
 
 
 def _console_diagnostics(stage: str) -> None:
