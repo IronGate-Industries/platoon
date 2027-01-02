@@ -24,6 +24,7 @@ list_files     {"path": "."}                          list a folder in the proje
 run_command    {"command": "pytest -q"}               run a shell command in the project folder
 open_url       {"url": "https://example.com"}         open a web page in the browser
 live_view     {}                                   read the newest frame from the live desktop feed
+find_window   {"title": "Notepad"}                find and focus an existing app window
 launch_app    {"app": "notepad"}                   launch a supported app directly
 wait_for_window {"title": "Notepad"}                wait for a window to appear
 desktop_batch {"actions": [{"tool": "type_text", "args": {"text": "hello"}}]} run ordered desktop actions in one model turn
