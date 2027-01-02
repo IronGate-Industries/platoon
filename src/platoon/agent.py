@@ -141,58 +141,6 @@ def run_agent(
     # Execute this explicit, common task deterministically. Small local models can
     # waste the entire step budget planning individual keystrokes. ToolRunner
     # still enforces screen permissions and user-control handoff for every action.
-    hello_java = desktop_task and bool(
-        re.search(r"\bnotepad\b", task, re.I)
-        and re.search(r"\bjava\b", task, re.I)
-        and re.search(r"hello\s*world", task, re.I)
-    )
-    if hello_java:
-        source = 'public class Main {\n    public static void main(String[] args) {\n        System.out.println("Hello World");\n    }\n}\n'
-        if should_stop and should_stop():
-            return "stopped by you (Shift+Alt+R)"
-
-        # Find/focus an existing Notepad first. If it is already open, create a
-        # fresh tab instead of deleting or overwriting unknown user content.
-        window = tools.call("find_window", {"title": "Notepad"})
-        if window.startswith(("error:", "denied:")):
-            return f"could not check whether Notepad is open: {window}"
-        if window.startswith("FOUND_NOT_FOCUSED:"):
-            return (
-                "Notepad is already open, but Windows did not allow Platoon to focus it. "
-                "No keystrokes were sent; bring Notepad to the foreground and try again."
-            )
-
-        if window == "NOT_OPEN":
-            launch = tools.call("desktop_batch", {"actions": [
-                {"tool": "launch_app", "args": {"app": "notepad"}},
-                {"tool": "wait_for_window", "args": {"title": "Notepad", "timeout": 5}},
-                {"tool": "type_text", "args": {"text": source}},
-            ]})
-        else:
-            launch = tools.call("desktop_batch", {"actions": [
-                {"tool": "hotkey", "args": {"keys": ["ctrl", "n"]}},
-                {"tool": "type_text", "args": {"text": source}},
-            ]})
-        if launch.startswith(("error:", "denied:")) or "batch stopped" in launch:
-            return f"Notepad task could not be completed: {launch}"
-        if should_stop and should_stop():
-            return "stopped by you (Shift+Alt+R)"
-
-        # Verify the OS-level state, not a second model's interpretation of
-        # pixels. The previous vision check incorrectly rejected correct text
-        # and triggered a destructive Ctrl+A/re-paste cycle.
-        focused = tools.call("find_window", {"title": "Notepad"})
-        if focused.startswith("FOUND_FOCUSED:"):
-            return (
-                "Java Hello World source was pasted into Notepad successfully; "
-                "Windows confirmed the Notepad window remains focused. "
-                "The text was not independently OCR-verified."
-            )
-        return (
-            "The paste operation completed, but Notepad is no longer confirmed as the focused window. "
-            f"No corrective overwrite was attempted. Window check: {focused}"
-        )
-
     messages = [
         {"role": "system", "content": system_prompt(workspace, screen_inspection=screen_inspection, desktop_task=desktop_task)},
         {"role": "user", "content": user_content},
