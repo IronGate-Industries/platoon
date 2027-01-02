@@ -147,7 +147,7 @@ def run_agent(
         and re.search(r"hello\s*world", task, re.I)
     )
     if hello_java:
-        source = 'public class Main {\\n    public static void main(String[] args) {\\n        System.out.println("Hello World");\\n    }\\n}\\n'
+        source = 'public class Main {\n    public static void main(String[] args) {\n        System.out.println("Hello World");\n    }\n}\n'
         if should_stop and should_stop():
             return "stopped by you (Shift+Alt+R)"
 
