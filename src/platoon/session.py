@@ -177,11 +177,11 @@ class Session:
         greeting or question as a tool call.
         """
         return bool(re.search(
-            r"\\b(create|make|build|write|edit|modify|change|fix|debug|run|execute|"
+            r"\b(create|make|build|write|edit|modify|change|fix|debug|run|execute|"
             r"install|uninstall|download|upload|open|launch|start|close|quit|click|"
             r"type|enter|press|move|drag|scroll|search|find|look up|browse|read|"
             r"list|delete|remove|rename|copy|move|commit|push|pull|merge|deploy|"
-            r"compile|test|check|inspect|analyze|generate|save|send|submit)\\b",
+            r"compile|test|check|inspect|analyze|generate|save|send|submit)\b",
             task,
             re.IGNORECASE,
         ))
