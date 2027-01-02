@@ -63,3 +63,35 @@ def test_activity_observer_failure_does_not_interrupt_agent():
 
     assert result == "Still completed."
     assert tools.calls == []
+
+
+def test_session_routes_activity_events_to_cli_output(tmp_path):
+    from platoon.session import IO, Session
+
+    output = []
+    session = Session(
+        IO(write=output.append, ask=lambda prompt: ""),
+        loader=lambda path: None,
+        workspace=tmp_path,
+    )
+
+    session._activity_event({
+        "event": "model_finished",
+        "step": 2,
+        "duration": 1.25,
+        "response_kind": "tool",
+        "requested_tool": "find_window",
+    })
+    session._activity_event({
+        "event": "tool_finished",
+        "step": 2,
+        "tool": "find_window",
+        "status": "completed",
+        "duration": 0.1,
+        "result": "FOUND_FOCUSED",
+    })
+
+    rendered = "".join(output)
+    assert "[2] Model selected tool: find_window (1.2s)" in rendered
+    assert "[2] find_window completed in 0.1s" in rendered
+    assert "Result: FOUND_FOCUSED" in rendered
