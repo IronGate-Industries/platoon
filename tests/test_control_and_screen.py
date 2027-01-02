@@ -233,6 +233,8 @@ def test_windows_type_text_uses_exact_clipboard_paste(tmp_path, monkeypatch):
     monkeypatch.setattr(ToolRunner, "_set_windows_clipboard_text",
                         staticmethod(lambda value: clipboard.append(value)))
     monkeypatch.setattr(os, "name", "nt")
+    tools._target_window_handle = 1234
+    monkeypatch.setattr(ToolRunner, "_foreground_window_handle", staticmethod(lambda: 1234))
     source = 'public class Main {\\n    public static void main(String[] args) {\\n        System.out.println("Hello World");\\n    }\\n}\\n'
     result = tools.type_text(source)
 
