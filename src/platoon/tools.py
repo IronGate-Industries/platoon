@@ -391,7 +391,7 @@ class ToolRunner:
                 raise ToolError(f"action {index} has an unsupported tool or invalid arguments")
             result = self.call(name, args)
             results.append(f"{index}. {name}: {result}")
-            if result.startswith(("error:", "denied:")):
+            if result.startswith(("error:", "denied:", "FOUND_NOT_FOCUSED:")) or result == "NOT_OPEN":
                 results.append(f"batch stopped after action {index}")
                 break
         return "\\n".join(results)
