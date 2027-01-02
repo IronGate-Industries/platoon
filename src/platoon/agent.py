@@ -90,7 +90,7 @@ def system_prompt(workspace: Path, *, screen_inspection: bool = False, desktop_t
         "The primary display is continuously sampled in the background while a task runs; use the newest LIVE SCREEN VIEW frame, not an assumed or stale image. "
         "For questions asking what is visible, open, displayed, or happening on the user's screen, answer from the supplied CURRENT LIVE SCREEN VIEW image. "
         "For those screen-inspection questions, do not call list_files, read_file, or any project/GitHub tools; the desktop image is the source of truth. "
-        "If no image is supplied, say that screen viewing is unavailable rather than guessing or inspecting project files. "
+        "If no image is supplied and the task genuinely depends on the current desktop state, call live_view to obtain one; do not guess or inspect unrelated project files. "
         "If the request can be answered or completed without interacting with the computer, answer directly with DONE. "
         "If computer interaction is necessary, use the current live screen image when available. Prefer direct launch_app for supported applications and desktop_batch for short, deterministic action sequences; this avoids unnecessary model round-trips. Every batched action still passes through the same permission and user-control checks. Inspect current state before modifying it, skip completed work, and never overwrite existing content blindly. After a batch, request one fresh live_view when visual verification materially matters instead of capturing after each sub-action. Coordinates are pixels from the top-left of the image. "
         "Never claim success before checking the result. "
