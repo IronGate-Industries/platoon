@@ -5,14 +5,18 @@ import subprocess
 
 import pytest
 
-from platoon.permissions import Permissions, Tier
+from platoon.permissions import Decision, Permissions, Tier
 from platoon.rules import load_rules
 from platoon.tools import ToolRunner
 
 
 @pytest.fixture
 def tools(tmp_path):
-    runner = ToolRunner(tmp_path, Permissions(Tier.SYSTEM), load_rules())
+    runner = ToolRunner(
+        tmp_path,
+        Permissions(Tier.SYSTEM, approver=lambda _request: Decision.DENY),
+        load_rules(),
+    )
     # Isolate these unit tests from desktop permissions and real input devices.
     runner._screen_gate = lambda *_args: None
     return runner
