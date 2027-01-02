@@ -24,6 +24,9 @@ list_files     {"path": "."}                          list a folder in the proje
 run_command    {"command": "pytest -q"}               run a shell command in the project folder
 open_url       {"url": "https://example.com"}         open a web page in the browser
 live_view     {}                                   read the newest frame from the live desktop feed
+launch_app    {"app": "notepad"}                   launch a supported app directly
+wait_for_window {"title": "Notepad"}                wait for a window to appear
+ desktop_batch {"actions": [{"tool": "type_text", "args": {"text": "hello"}}]} run ordered desktop actions in one model turn
 screen_size    {}                                   the screen size, for example 1920x1080
 click         {"x": 500, "y": 300, "button": "left"}
 move_mouse    {"x": 500, "y": 300}             move the real mouse pointer
@@ -40,10 +43,13 @@ github_merge   {"number": 12}                         merge a pull request
 """
 
 MAX_STEPS = 8
-DESKTOP_TOOLS = {"live_view", "screen_size", "find_window", "click", "move_mouse", "drag", "type_text", "press_key", "hotkey", "scroll"}
+DESKTOP_TOOLS = {"live_view", "screen_size", "find_window", "launch_app", "wait_for_window", "desktop_batch", "click", "move_mouse", "drag", "type_text", "press_key", "hotkey", "scroll"}
 DESKTOP_TOOL_HELP = """\
 live_view     {}                                      get the newest frame from the live desktop feed
 find_window    {"title": "Notepad"}                    find and focus an existing window by title
+launch_app     {"app": "notepad"}                      launch an allowlisted Windows app directly
+wait_for_window {"title": "Notepad", "timeout": 5}      wait for a matching window
+ desktop_batch {"actions": [{"tool": "launch_app", "args": {"app": "notepad"}}, {"tool": "wait_for_window", "args": {"title": "Notepad"}}, {"tool": "type_text", "args": {"text": "hello"}}]} batch ordered actions safely
 screen_size    {}                                      read desktop dimensions
 click          {"x": 500, "y": 300, "button": "left"}   click at image coordinates
 move_mouse     {"x": 500, "y": 300}                    move the real pointer
@@ -69,10 +75,12 @@ def system_prompt(workspace: Path, *, screen_inspection: bool = False, desktop_t
         return (
             f"You are Platoon, a desktop automation assistant. The project folder is {workspace}.\n"
             "The user explicitly asked you to operate a desktop application. Use desktop tools only; never inspect project files or use GitHub tools. "
-            "Use only live_view, screen_size, find_window, click, move_mouse, drag, type_text, press_key, hotkey, and scroll. "
+            "Use only live_view, screen_size, find_window, launch_app, wait_for_window, desktop_batch, click, move_mouse, drag, type_text, press_key, hotkey, and scroll. "
             "Before opening any named app, call find_window with its title. If it returns FOUND_FOCUSED, reuse that window. If it returns NOT_OPEN, do not give up after a failed dialog: attempt these methods in order, up to THREE complete attempts per method: (1) Win+R / Run; (2) Windows key or Win+S Start/Search; (3) PowerShell; (4) Command Prompt. "
             "For Run and Start/Search, inspect live_view and only type when that interface is visibly open; if it is not visible, press Esc and count that as a failed attempt. For PowerShell and CMD, open the shell through Start/Search, verify its window with find_window, then enter the command to launch the requested app. After each attempt, use find_window to check whether the requested app opened. If one method fails, continue to the next method. Stop only after all four methods have had three attempts, the user cancels, or a permission/tool error prevents further input. If the app is FOUND_NOT_FOCUSED, stop without typing into another window. "
-            "The desktop view is continuously refreshed in the background; live_view returns the newest frame. After opening an app, inspect the live frame before typing. To enter code, send the complete code in one type_text call, then inspect a newer frame to verify. "
+            "Prefer launch_app for supported apps instead of simulating Run or Start-menu typing. Use wait_for_window to confirm the app is ready. Batch deterministic sequences with desktop_batch so the model is not called between every keystroke. The batch is limited to allowlisted desktop actions and still enforces permissions and user-control checks for every action. Inspect one fresh frame after a batch when visual state matters. "
+            "Inspect state before modifying it. Do not repeat completed actions or overwrite existing content blindly. If a document is already open and its contents are unknown, preserve it; create a new document/tab rather than clearing it. Never use Ctrl+A to erase content unless the user explicitly asked to replace that content. "
+            "After opening an app, use find_window or wait_for_window to confirm the target window. To enter code, send the complete code in one type_text call. Do not repeatedly retype content because a vision model is uncertain; report exactly what was confirmed and what was not. "
             "Use one JSON tool call per reply. When verified complete, reply DONE: with a short confirmation.\n"
             "Tools:\n" + DESKTOP_TOOL_HELP
         )
@@ -85,8 +93,7 @@ def system_prompt(workspace: Path, *, screen_inspection: bool = False, desktop_t
         "For those screen-inspection questions, do not call list_files, read_file, or any project/GitHub tools; the desktop image is the source of truth. "
         "If no image is supplied, say that screen viewing is unavailable rather than guessing or inspecting project files. "
         "If the request can be answered or completed without interacting with the computer, answer directly with DONE. "
-        "If computer interaction is necessary, use the current live screen image when available, then use tools and "
-        "verify the result with a fresh live_view after actions. Coordinates are pixels from the top-left of the image. "
+        "If computer interaction is necessary, use the current live screen image when available. Prefer direct launch_app for supported applications and desktop_batch for short, deterministic action sequences; this avoids unnecessary model round-trips. Every batched action still passes through the same permission and user-control checks. Inspect current state before modifying it, skip completed work, and never overwrite existing content blindly. After a batch, request one fresh live_view when visual verification materially matters instead of capturing after each sub-action. Coordinates are pixels from the top-left of the image. "
         "Never claim success before checking the result. "
         "Do not send messages, delete data, or make purchases without explicit user authorization.\n"
         "To use a tool, reply with ONLY one JSON object, for example:\n"
@@ -141,40 +148,12 @@ def run_agent(
         and re.search(r"hello\s*world", task, re.I)
     )
     if hello_java:
-        source = 'public class Main {\n    public static void main(String[] args) {\n        System.out.println("Hello World");\n    }\n}\n'
-        def stopped() -> bool:
-            return bool(should_stop and should_stop())
-
-        def capture() -> str:
-            if stopped():
-                return ""
-            return tools.call("live_view", {})
-
-        def verify_screen(question: str) -> tuple[bool, str]:
-            frame = capture()
-            if not frame.startswith("data:image/"):
-                return False, frame or "stopped by you"
-            check = parse_reply(generate([
-                {"role": "system", "content": (
-                    "You are verifying the current live Windows desktop frame. Answer only in this format: "
-                    "DONE: YES - <brief visible evidence> or DONE: NO - <what is actually visible>. "
-                    "Never request tools or suggest actions."
-                )},
-                {"role": "user", "content": [
-                    {"type": "text", "text": question},
-                    {"type": "image_url", "image_url": {"url": frame}},
-                ]},
-            ]))
-            if check[0] != "done":
-                return False, "the live view could not be verified"
-            answer = check[1].strip()
-            return answer.upper().startswith("YES"), answer
-
-        if stopped():
+        source = 'public class Main {\\n    public static void main(String[] args) {\\n        System.out.println("Hello World");\\n    }\\n}\\n'
+        if should_stop and should_stop():
             return "stopped by you (Shift+Alt+R)"
 
-        # First inspect the real window list. Reuse an existing Notepad window
-        # rather than blindly sending a second launch command.
+        # Find/focus an existing Notepad first. If it is already open, create a
+        # fresh tab instead of deleting or overwriting unknown user content.
         window = tools.call("find_window", {"title": "Notepad"})
         if window.startswith(("error:", "denied:")):
             return f"could not check whether Notepad is open: {window}"
@@ -183,162 +162,37 @@ def run_agent(
                 "Notepad is already open, but Windows did not allow Platoon to focus it. "
                 "No keystrokes were sent; bring Notepad to the foreground and try again."
             )
+
         if window == "NOT_OPEN":
-            launch_failures: list[str] = []
-
-            def check_notepad() -> bool:
-                if stopped():
-                    return False
-                found = tools.call("find_window", {"title": "Notepad"})
-                return found.startswith("FOUND_FOCUSED:")
-
-            def start_menu_search(term: str) -> bool:
-                """Open Windows Search, confirm it is visible, then search for an app."""
-                result = tools.call("hotkey", {"keys": ["win", "s"]})
-                if result.startswith(("error:", "denied:")):
-                    launch_failures.append(f"Windows Search shortcut: {result}")
-                    return False
-                time.sleep(0.4)
-                visible, evidence = verify_screen(
-                    "Is the Windows Start/Search interface visibly open and ready for typing? "
-                    "Answer YES only if Windows Search is clearly visible."
-                )
-                if not visible:
-                    launch_failures.append(f"Windows Search was not visible: {evidence}")
-                    tools.call("press_key", {"key": "esc"})
-                    return False
-                result = tools.call("type_text", {"text": term})
-                if result.startswith(("error:", "denied:")):
-                    launch_failures.append(f"could not type {term!r} into Windows Search: {result}")
-                    return False
-                tools.call("press_key", {"key": "enter"})
-                time.sleep(1.2)
-                return True
-
-            # Method 1: Windows Run. A missing Run dialog is a failed attempt,
-            # not a reason to abandon the launch task.
-            for attempt in range(1, 4):
-                if stopped():
-                    return "stopped by you (Shift+Alt+R)"
-                result = tools.call("hotkey", {"keys": ["win", "r"]})
-                if result.startswith(("error:", "denied:")):
-                    launch_failures.append(f"Run attempt {attempt}: {result}")
-                    continue
-                time.sleep(0.4)
-                run_visible, evidence = verify_screen(
-                    "Is the Windows Run dialog visibly open and focused, ready for a command? "
-                    "Answer YES only if the Run dialog is clearly visible."
-                )
-                if not run_visible:
-                    launch_failures.append(f"Run attempt {attempt}: dialog not visible ({evidence})")
-                    tools.call("press_key", {"key": "esc"})
-                    continue
-                result = tools.call("type_text", {"text": "notepad"})
-                if result.startswith(("error:", "denied:")):
-                    launch_failures.append(f"Run attempt {attempt}: could not type command ({result})")
-                    continue
-                tools.call("press_key", {"key": "enter"})
-                time.sleep(1.2)
-                if check_notepad():
-                    break
-                launch_failures.append(f"Run attempt {attempt}: Notepad did not appear")
-            else:
-                # Method 2: Start menu / Windows Search.
-                for attempt in range(1, 4):
-                    if stopped():
-                        return "stopped by you (Shift+Alt+R)"
-                    if start_menu_search("notepad") and check_notepad():
-                        break
-                    launch_failures.append(f"Start menu attempt {attempt}: Notepad did not appear")
-                else:
-                    # Methods 3 and 4: launch a shell from Windows Search, then
-                    # issue only the fixed, harmless command that starts Notepad.
-                    shell_methods = (
-                        ("PowerShell", "powershell", "Start-Process notepad"),
-                        ("Command Prompt", "cmd", "start notepad"),
-                    )
-                    launched = False
-                    for shell_title, search_term, command in shell_methods:
-                        for attempt in range(1, 4):
-                            if stopped():
-                                return "stopped by you (Shift+Alt+R)"
-                            if not start_menu_search(search_term):
-                                launch_failures.append(
-                                    f"{shell_title} attempt {attempt}: could not open shell from Search"
-                                )
-                                continue
-                            shell_window = tools.call("find_window", {"title": shell_title})
-                            if not shell_window.startswith("FOUND_FOCUSED:"):
-                                launch_failures.append(
-                                    f"{shell_title} attempt {attempt}: shell not focused ({shell_window})"
-                                )
-                                continue
-                            result = tools.call("type_text", {"text": command})
-                            if result.startswith(("error:", "denied:")):
-                                launch_failures.append(
-                                    f"{shell_title} attempt {attempt}: command entry failed ({result})"
-                                )
-                                continue
-                            tools.call("press_key", {"key": "enter"})
-                            time.sleep(1.2)
-                            if check_notepad():
-                                launched = True
-                                break
-                            launch_failures.append(
-                                f"{shell_title} attempt {attempt}: Notepad did not appear"
-                            )
-                        if launched:
-                            break
-                    if not launched:
-                        details = "; ".join(launch_failures[-12:])
-                        return (
-                            "I tried all four launch methods (Run, Start menu, PowerShell, "
-                            "and Command Prompt), three attempts each, but Notepad did not "
-                            f"open. Last results: {details}"
-                        )
-
-            if not check_notepad():
-                details = "; ".join(launch_failures[-6:])
-                return f"Notepad launch could not be confirmed. {details}"
-        app_ok, app_evidence = verify_screen(
-            "Is a Notepad editing window visibly open and focused? "
-            "Answer YES only if Notepad's text-editing area is visible."
-        )
-        if not app_ok:
-            return f"I stopped before entering code because Notepad was not verified: {app_evidence}"
-
-        if stopped():
+            launch = tools.call("desktop_batch", {"actions": [
+                {"tool": "launch_app", "args": {"app": "notepad"}},
+                {"tool": "wait_for_window", "args": {"title": "Notepad", "timeout": 5}},
+                {"tool": "type_text", "args": {"text": source}},
+            ]})
+        else:
+            launch = tools.call("desktop_batch", {"actions": [
+                {"tool": "hotkey", "args": {"keys": ["ctrl", "n"]}},
+                {"tool": "type_text", "args": {"text": source}},
+            ]})
+        if launch.startswith(("error:", "denied:")) or "batch stopped" in launch:
+            return f"Notepad task could not be completed: {launch}"
+        if should_stop and should_stop():
             return "stopped by you (Shift+Alt+R)"
-        result = tools.call("type_text", {"text": source})
-        if result.startswith(("error:", "denied:")):
-            return f"Notepad is open, but I could not enter the Java program: {result}"
-        verified, evidence = verify_screen(
-            "Carefully read the actual text visible in the Notepad editor. Is the entire Java source "
-            "present exactly, including the lines 'public class Main {', "
-            "'public static void main(String[] args) {', "
-            "'System.out.println(\\\"Hello World\\\");', and both closing braces? "
-            "Do not repeat this question. Reply exactly 'DONE: YES - exact source is visible' "
-            "or 'DONE: NO - <quote the visible text and identify what is missing>'."
-        )
-        if not verified:
-            # A single corrective paste is safe here because this task explicitly
-            # requested replacing the editor contents with this generated program.
-            if stopped():
-                return "stopped by you (Shift+Alt+R)"
-            tools.call("hotkey", {"keys": ["ctrl", "a"]})
-            result = tools.call("type_text", {"text": source})
-            if result.startswith(("error:", "denied:")):
-                return f"Notepad is open, but the corrective paste failed: {result}"
-            verified, evidence = verify_screen(
-                "Read the visible Notepad text. Confirm whether the complete Java program is now present: "
-                "'public class Main {', 'public static void main(String[] args) {', "
-                "'System.out.println(\\\"Hello World\\\");', and both closing braces. "
-                "Answer exactly 'DONE: YES - complete source is visible' or "
-                "'DONE: NO - <briefly quote what is visible>'."
+
+        # Verify the OS-level state, not a second model's interpretation of
+        # pixels. The previous vision check incorrectly rejected correct text
+        # and triggered a destructive Ctrl+A/re-paste cycle.
+        focused = tools.call("find_window", {"title": "Notepad"})
+        if focused.startswith("FOUND_FOCUSED:"):
+            return (
+                "Java Hello World source was pasted into Notepad successfully; "
+                "Windows confirmed the Notepad window remains focused. "
+                "The text was not independently OCR-verified."
             )
-        if verified:
-            return f"Java Hello World program entered in Notepad. {evidence}"
-        return f"The Java source was pasted, but visual verification still disagreed: {evidence}"
+        return (
+            "The paste operation completed, but Notepad is no longer confirmed as the focused window. "
+            f"No corrective overwrite was attempted. Window check: {focused}"
+        )
 
     messages = [
         {"role": "system", "content": system_prompt(workspace, screen_inspection=screen_inspection, desktop_task=desktop_task)},
