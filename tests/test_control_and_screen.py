@@ -59,6 +59,33 @@ def test_control_returns_to_ai_after_fifteen_idle_seconds():
     assert control.owner is Owner.AI
 
 
+def test_request_control_uses_remaining_idle_time():
+    control, clock = make_control()
+    control.enable_ai()
+    control.user_moved()
+    clock.now = 10.0
+    control.request_control()
+    assert control.owner is Owner.USER
+    clock.now = 14.9
+    control.tick()
+    assert control.owner is Owner.USER
+    clock.now = 15.0
+    control.tick()
+    assert control.owner is Owner.AI
+
+
+def test_idle_handoff_is_not_active_until_desktop_control_is_requested():
+    control, clock = make_control()
+    control.enable_ai()
+    control.user_moved()
+    clock.now = 30.0
+    control.tick()
+    assert control.owner is Owner.USER
+    control.request_control()
+    control.tick()
+    assert control.owner is Owner.AI
+
+
 def test_user_movement_restarts_the_idle_count():
     control, clock = make_control()
     control.enable_ai()
