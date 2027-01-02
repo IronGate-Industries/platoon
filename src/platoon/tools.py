@@ -394,7 +394,7 @@ class ToolRunner:
             if result.startswith(("error:", "denied:", "FOUND_NOT_FOCUSED:")) or result == "NOT_OPEN":
                 results.append(f"batch stopped after action {index}")
                 break
-        return "\\n".join(results)
+        return "\n".join(results)
 
     def screen_size(self) -> str:
         self._screen_gate("screen_size", "read the screen dimensions")
