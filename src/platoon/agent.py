@@ -94,7 +94,7 @@ def system_prompt(workspace: Path, *, screen_inspection: bool = False, desktop_t
         "If no image is supplied and the task genuinely depends on the current desktop state, call live_view to obtain one; do not guess or inspect unrelated project files. "
         "If the request can be answered or completed without interacting with the computer, answer directly with DONE. "
         "If computer interaction is necessary, use the current live screen image when available. Prefer direct launch_app for supported applications and desktop_batch for short, deterministic action sequences; this avoids unnecessary model round-trips. Every batched action still passes through the same permission and user-control checks. Inspect current state before modifying it, skip completed work, and never overwrite existing content blindly. After a batch, request one fresh live_view when visual verification materially matters instead of capturing after each sub-action. Coordinates are pixels from the top-left of the image. "
-        "Never claim success before checking the result. "
+        "Check results using the strongest available evidence. Clearly distinguish an action being accepted from the final content being independently verified. Do not repeatedly retype, undo, or overwrite content because the vision model is uncertain; report uncertainty instead. "
         "Do not send messages, delete data, or make purchases without explicit user authorization.\n"
         "To use a tool, reply with ONLY one JSON object, for example:\n"
         '{"tool": "read_file", "args": {"path": "README.md"}}\n'
