@@ -46,6 +46,8 @@ class ToolRunner:
         self.control = control
         self._screenshot_scale = (1.0, 1.0)
         self._requested_screen_control = False
+        # A typing target is established only by a successfully focused window.
+        self._target_window_handle: int | None = None
         self._live_stop = threading.Event()
         self._live_thread = None
         self._live_lock = threading.Lock()
@@ -318,12 +320,15 @@ class ToolRunner:
             return True
         user32.EnumWindows(callback_type(visit), 0)
         if not matches:
+            self._target_window_handle = None
             return "NOT_OPEN"
         hwnd, caption = matches[0]
         user32.ShowWindow(hwnd, 9)
         user32.SetForegroundWindow(hwnd)
         if handle_value(user32.GetForegroundWindow()) != hwnd:
+            self._target_window_handle = None
             return f"FOUND_NOT_FOCUSED: {caption}"
+        self._target_window_handle = hwnd
         return f"FOUND_FOCUSED: {caption}"
 
     _APP_EXECUTABLES = {
@@ -501,15 +506,40 @@ class ToolRunner:
             if handle:
                 kernel32.GlobalFree(handle)
 
+    @staticmethod
+    def _foreground_window_handle() -> int:
+        import ctypes
+        return int(ctypes.windll.user32.GetForegroundWindow() or 0)
+
+    def _assert_target_window_focused(self) -> None:
+        """Fail closed unless the last verified target window is still foreground."""
+        target = self._target_window_handle
+        if not target:
+            raise ToolError(
+                "no verified target window; find_window or wait_for_window must "
+                "successfully focus the intended application before typing"
+            )
+        if self._foreground_window_handle() != target:
+            self._target_window_handle = None
+            raise ToolError(
+                "the intended application is no longer focused; refusing to paste "
+                "into another window. Refocus and verify the target with find_window"
+            )
+
     def type_text(self, text: str) -> str:
         self._screen_gate("screen_type", f"paste {len(text)} characters")
         _, keyboard, _, special = self._input_controllers()
+        is_windows = __import__("os").name == "nt"
+        if is_windows:
+            self._assert_target_window_focused()
         with self.control.ai_action():
-            if __import__("os").name == "nt":
+            if is_windows:
                 # pynput's character-by-character typing can drop/reorder
                 # keystrokes on Windows, especially for multiline source code.
                 # Clipboard paste preserves the exact Unicode text and newlines.
                 self._set_windows_clipboard_text(text)
+                # Recheck after preparing the clipboard in case focus changed.
+                self._assert_target_window_focused()
                 keyboard.press(special.ctrl)
                 try:
                     keyboard.press("v")
