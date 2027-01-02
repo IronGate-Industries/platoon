@@ -38,7 +38,7 @@ class Control:
         self.ai_enabled = False  # Platoon may take the mouse and keyboard
         self.stop_requested = False  # set by the escape key until the next run
         self._last_user_move = clock()
-        self._user_interacted = False
+        self._control_requested = False
         self._ai_busy = False
         self._last_pos: tuple[int, int] | None = None
 
@@ -50,18 +50,23 @@ class Control:
             self.stop_requested = False
             self.owner = Owner.USER
             self._last_user_move = self._clock()
-            self._user_interacted = False
+            self._control_requested = False
 
     def request_control(self) -> None:
-        """Take control only after the agent has decided a desktop action is needed."""
+        """Request desktop control; wait only for the remaining user-idle interval."""
         with self._lock:
-            if self.ai_enabled and not self.stop_requested and not self._user_interacted:
+            if not self.ai_enabled or self.stop_requested:
+                return
+            self._control_requested = True
+            if self._clock() - self._last_user_move >= self._idle:
                 self.owner = Owner.AI
-                self._last_user_move = self._clock()
+            else:
+                self.owner = Owner.USER
 
     def disable_ai(self) -> None:
         with self._lock:
             self.ai_enabled = False
+            self._control_requested = False
             self.owner = Owner.USER
 
     def escape(self) -> None:
@@ -69,6 +74,7 @@ class Control:
         with self._lock:
             self.owner = Owner.USER
             self.ai_enabled = False
+            self._control_requested = False
             self.stop_requested = True
 
     def wait_for_ai(self, timeout: float | None = None) -> bool:
@@ -94,8 +100,7 @@ class Control:
             if self._ai_busy:
                 return
             self._last_user_move = self._clock()
-            self._user_interacted = True
-            if self.ai_enabled:
+            if self.ai_enabled and self._control_requested:
                 self.owner = Owner.USER
 
     def note_position(self, pos: tuple[int, int]) -> None:
@@ -112,9 +117,13 @@ class Control:
     def tick(self) -> None:
         """Hand control back to Platoon after the idle period with no user movement."""
         with self._lock:
-            if self.ai_enabled and self.owner is Owner.USER and self._user_interacted:
-                if self._clock() - self._last_user_move >= self._idle:
-                    self.owner = Owner.AI
+            if (
+                self.ai_enabled
+                and self._control_requested
+                and self.owner is Owner.USER
+                and self._clock() - self._last_user_move >= self._idle
+            ):
+                self.owner = Owner.AI
 
     @contextmanager
     def ai_action(self) -> Iterator[None]:
