@@ -59,6 +59,9 @@ class ToolRunner:
             "open_url": self.open_url,
             "live_view": self.live_view,
             "find_window": self.find_window,
+            "launch_app": self.launch_app,
+            "wait_for_window": self.wait_for_window,
+            "desktop_batch": self.desktop_batch,
             "screen_size": self.screen_size,
             "click": self.click,
             "move_mouse": self.move_mouse,
@@ -322,6 +325,76 @@ class ToolRunner:
         if handle_value(user32.GetForegroundWindow()) != hwnd:
             return f"FOUND_NOT_FOCUSED: {caption}"
         return f"FOUND_FOCUSED: {caption}"
+
+    _APP_EXECUTABLES = {
+        "notepad": "notepad.exe",
+        "calculator": "calc.exe",
+        "paint": "mspaint.exe",
+        "file explorer": "explorer.exe",
+    }
+
+    def launch_app(self, app: str) -> str:
+        """Launch one of the explicitly supported Windows desktop apps directly."""
+        import os
+
+        normalized = " ".join(app.casefold().split())
+        executable = self._APP_EXECUTABLES.get(normalized)
+        if executable is None:
+            raise ToolError(
+                f"unsupported app {app!r}; allowed apps: {', '.join(self._APP_EXECUTABLES)}"
+            )
+        if os.name != "nt":
+            raise ToolError("direct app launching is currently supported on Windows only")
+        self._screen_gate("screen_launch_app", f"launch {normalized}")
+        try:
+            process = subprocess.Popen([executable], close_fds=True)
+        except OSError as exc:
+            raise ToolError(f"could not launch {normalized}: {exc}") from exc
+        return f"launched {normalized} (process {process.pid})"
+
+    def wait_for_window(self, title: str, timeout: float = 5.0) -> str:
+        """Wait briefly for a matching window, checking at deterministic intervals."""
+        timeout = float(timeout)
+        if not 0.1 <= timeout <= 10.0:
+            raise ToolError("window wait timeout must be between 0.1 and 10 seconds")
+        deadline = time.monotonic() + timeout
+        while True:
+            if self.control is not None and self.control.stop_requested:
+                raise ToolError("you took control and stopped Platoon")
+            result = self.find_window(title)
+            if result.startswith(("FOUND_FOCUSED:", "FOUND_NOT_FOCUSED:")):
+                return result
+            if result.startswith(("error:", "denied:")):
+                raise ToolError(result)
+            if time.monotonic() >= deadline:
+                return "NOT_OPEN"
+            time.sleep(0.1)
+
+    def desktop_batch(self, actions: list[dict[str, Any]]) -> str:
+        """Execute a short, ordered batch of explicitly allowed desktop actions."""
+        allowed = {
+            "launch_app", "wait_for_window", "find_window", "click", "move_mouse",
+            "drag", "type_text", "press_key", "hotkey", "scroll",
+        }
+        if not isinstance(actions, list) or not 1 <= len(actions) <= 12:
+            raise ToolError("desktop_batch requires between 1 and 12 actions")
+        results: list[str] = []
+        for index, action in enumerate(actions, 1):
+            if self.control is not None and self.control.stop_requested:
+                results.append(f"stopped before action {index}: user took control")
+                break
+            if not isinstance(action, dict) or set(action) - {"tool", "args"}:
+                raise ToolError(f"action {index} must contain only 'tool' and 'args'")
+            name = action.get("tool")
+            args = action.get("args", {})
+            if name not in allowed or not isinstance(args, dict):
+                raise ToolError(f"action {index} has an unsupported tool or invalid arguments")
+            result = self.call(name, args)
+            results.append(f"{index}. {name}: {result}")
+            if result.startswith(("error:", "denied:")):
+                results.append(f"batch stopped after action {index}")
+                break
+        return "\\n".join(results)
 
     def screen_size(self) -> str:
         self._screen_gate("screen_size", "read the screen dimensions")
