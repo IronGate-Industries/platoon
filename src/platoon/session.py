@@ -202,6 +202,7 @@ class Session:
             },
             {"role": "user", "content": task},
         ]
+        messages = self.prepare_messages(messages)
         try:
             reply = runtime.complete(messages, max_tokens=min(self.reply_max_tokens, 512))
         except Exception as exc:
