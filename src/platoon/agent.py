@@ -26,7 +26,7 @@ open_url       {"url": "https://example.com"}         open a web page in the bro
 live_view     {}                                   read the newest frame from the live desktop feed
 launch_app    {"app": "notepad"}                   launch a supported app directly
 wait_for_window {"title": "Notepad"}                wait for a window to appear
- desktop_batch {"actions": [{"tool": "type_text", "args": {"text": "hello"}}]} run ordered desktop actions in one model turn
+desktop_batch {"actions": [{"tool": "type_text", "args": {"text": "hello"}}]} run ordered desktop actions in one model turn
 screen_size    {}                                   the screen size, for example 1920x1080
 click         {"x": 500, "y": 300, "button": "left"}
 move_mouse    {"x": 500, "y": 300}             move the real mouse pointer
@@ -49,7 +49,7 @@ live_view     {}                                      get the newest frame from 
 find_window    {"title": "Notepad"}                    find and focus an existing window by title
 launch_app     {"app": "notepad"}                      launch an allowlisted Windows app directly
 wait_for_window {"title": "Notepad", "timeout": 5}      wait for a matching window
- desktop_batch {"actions": [{"tool": "launch_app", "args": {"app": "notepad"}}, {"tool": "wait_for_window", "args": {"title": "Notepad"}}, {"tool": "type_text", "args": {"text": "hello"}}]} batch ordered actions safely
+desktop_batch {"actions": [{"tool": "launch_app", "args": {"app": "notepad"}}, {"tool": "wait_for_window", "args": {"title": "Notepad"}}, {"tool": "type_text", "args": {"text": "hello"}}]} batch ordered actions safely
 screen_size    {}                                      read desktop dimensions
 click          {"x": 500, "y": 300, "button": "left"}   click at image coordinates
 move_mouse     {"x": 500, "y": 300}                    move the real pointer
@@ -76,8 +76,7 @@ def system_prompt(workspace: Path, *, screen_inspection: bool = False, desktop_t
             f"You are Platoon, a desktop automation assistant. The project folder is {workspace}.\n"
             "The user explicitly asked you to operate a desktop application. Use desktop tools only; never inspect project files or use GitHub tools. "
             "Use only live_view, screen_size, find_window, launch_app, wait_for_window, desktop_batch, click, move_mouse, drag, type_text, press_key, hotkey, and scroll. "
-            "Before opening any named app, call find_window with its title. If it returns FOUND_FOCUSED, reuse that window. If it returns NOT_OPEN, do not give up after a failed dialog: attempt these methods in order, up to THREE complete attempts per method: (1) Win+R / Run; (2) Windows key or Win+S Start/Search; (3) PowerShell; (4) Command Prompt. "
-            "For Run and Start/Search, inspect live_view and only type when that interface is visibly open; if it is not visible, press Esc and count that as a failed attempt. For PowerShell and CMD, open the shell through Start/Search, verify its window with find_window, then enter the command to launch the requested app. After each attempt, use find_window to check whether the requested app opened. If one method fails, continue to the next method. Stop only after all four methods have had three attempts, the user cancels, or a permission/tool error prevents further input. If the app is FOUND_NOT_FOCUSED, stop without typing into another window. "
+            "Before opening an app, call find_window. If it returns FOUND_FOCUSED, reuse that window without repeating completed work. If it returns NOT_OPEN, use launch_app for an allowlisted app, then wait_for_window; do not simulate Run, Start-menu searches, PowerShell, or Command Prompt when direct launching is available. If the app is FOUND_NOT_FOCUSED, stop without typing into another window. "
             "Prefer launch_app for supported apps instead of simulating Run or Start-menu typing. Use wait_for_window to confirm the app is ready. Batch deterministic sequences with desktop_batch so the model is not called between every keystroke. The batch is limited to allowlisted desktop actions and still enforces permissions and user-control checks for every action. Inspect one fresh frame after a batch when visual state matters. "
             "Inspect state before modifying it. Do not repeat completed actions or overwrite existing content blindly. If a document is already open and its contents are unknown, preserve it; create a new document/tab rather than clearing it. Never use Ctrl+A to erase content unless the user explicitly asked to replace that content. "
             "After opening an app, use find_window or wait_for_window to confirm the target window. To enter code, send the complete code in one type_text call. Do not repeatedly retype content because a vision model is uncertain; report exactly what was confirmed and what was not. "
