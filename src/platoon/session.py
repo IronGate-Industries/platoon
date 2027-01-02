@@ -189,13 +189,19 @@ class Session:
                 banner.start()
                 watcher = self._start_watcher()
 
-            # Give the model a fresh view of the primary display at the start
-            # of each request. The agent decides whether that view or any action is relevant.
+            # Capture an initial image only for explicit screen-description
+            # questions. Other tasks request live_view lazily if it is actually
+            # needed, avoiding image encoding and vision context on every prompt.
             live_image = None
-            if granted >= Tier.SCREEN:
+            asks_about_screen = bool(
+                __import__("re").search(
+                    r"\\b(what|describe|see|show|visible|displayed)\\b.*\\b(screen|desktop)\\b|"
+                    r"\\b(screen|desktop)\\b.*\\b(what|describe|see|show|visible|displayed)\\b",
+                    task, __import__("re").I,
+                )
+            )
+            if granted >= Tier.SCREEN and asks_about_screen:
                 try:
-                    # Keep a continuously refreshed desktop feed running while
-                    # the model reasons; every consumer reads its newest frame.
                     tools.start_live_view()
                     live_image = tools.live_view()
                 except Exception as exc:
