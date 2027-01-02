@@ -9,6 +9,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 from __future__ import annotations
 
 import getpass
+import re
 import webbrowser
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -194,10 +195,10 @@ class Session:
             # needed, avoiding image encoding and vision context on every prompt.
             live_image = None
             asks_about_screen = bool(
-                __import__("re").search(
-                    r"\\b(what|describe|see|show|visible|displayed)\\b.*\\b(screen|desktop)\\b|"
-                    r"\\b(screen|desktop)\\b.*\\b(what|describe|see|show|visible|displayed)\\b",
-                    task, __import__("re").I,
+                re.search(
+                    r"\b(what|describe|see|show|visible|displayed)\b.*\b(screen|desktop)\b|"
+                    r"\b(screen|desktop)\b.*\b(what|describe|see|show|visible|displayed)\b",
+                    task, re.I,
                 )
             )
             if granted >= Tier.SCREEN and asks_about_screen:
