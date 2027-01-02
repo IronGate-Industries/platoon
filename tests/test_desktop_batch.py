@@ -85,3 +85,48 @@ def test_desktop_batch_checks_user_stop_between_actions(tools):
     tools._table["type_text"] = lambda text: pytest.fail("must not type after user stop")
     result = tools.desktop_batch([{"tool": "type_text", "args": {"text": "hello"}}])
     assert "stopped before action 1" in result
+
+
+def test_type_text_refuses_to_paste_without_a_verified_target_window(tools, monkeypatch):
+    tools._input_controllers = lambda: (None, object(), None, object())
+    monkeypatch.setattr(os, "name", "nt")
+    tools._set_windows_clipboard_text = lambda _text: pytest.fail("clipboard must not be touched")
+    with pytest.raises(Exception, match="no verified target window"):
+        tools.type_text("public class Main {}")
+
+
+def test_type_text_refuses_to_paste_if_target_loses_focus(tools, monkeypatch):
+    tools._target_window_handle = 123
+    monkeypatch.setattr(os, "name", "nt")
+    monkeypatch.setattr(ToolRunner, "_foreground_window_handle", staticmethod(lambda: 456))
+    tools._input_controllers = lambda: (None, object(), None, object())
+    tools._set_windows_clipboard_text = lambda _text: pytest.fail("clipboard must not be touched")
+    with pytest.raises(Exception, match="no longer focused"):
+        tools.type_text("public class Main {}")
+    assert tools._target_window_handle is None
+
+
+def test_type_text_checks_focus_again_before_pasting(tools, monkeypatch):
+    tools._target_window_handle = 123
+    monkeypatch.setattr(os, "name", "nt")
+    focus_checks = iter([123, 456])
+    monkeypatch.setattr(ToolRunner, "_foreground_window_handle", staticmethod(lambda: next(focus_checks)))
+    clipboard = []
+    tools._set_windows_clipboard_text = lambda value: clipboard.append(value)
+    pressed = []
+    class Keyboard:
+        def press(self, key): pressed.append(("press", key))
+        def release(self, key): pressed.append(("release", key))
+    class Special:
+        ctrl = "ctrl"
+    tools._input_controllers = lambda: (None, Keyboard(), None, Special())
+    class Control:
+        class Action:
+            def __enter__(self): pass
+            def __exit__(self, *_args): pass
+        def ai_action(self): return self.Action()
+    tools.control = Control()
+    with pytest.raises(Exception, match="no longer focused"):
+        tools.type_text("public class Main {}")
+    assert clipboard == ["public class Main {}"]
+    assert pressed == []
