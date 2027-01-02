@@ -122,6 +122,39 @@ def parse_reply(text: str):
     return ("invalid", stripped)
 
 
+def _activity(observer: Callable[[dict[str, Any]], None] | None, event: str, **details: Any) -> None:
+    """Send structured, user-visible activity without exposing private model reasoning."""
+    if observer is None:
+        return
+    try:
+        observer({"event": event, "time": time.time(), **details})
+    except Exception:
+        # Observability must never interrupt or change the agent's work.
+        pass
+
+
+def _safe_tool_args(name: str, args: dict[str, Any]) -> dict[str, Any]:
+    """Return display-safe arguments; never put credentials or typed content in the feed."""
+    safe: dict[str, Any] = {}
+    for key, value in args.items():
+        lowered = key.lower()
+        if any(word in lowered for word in ("password", "token", "secret", "credential", "api_key")):
+            safe[key] = "[redacted]"
+        elif name == "type_text" and key == "text":
+            safe[key] = f"[{len(str(value))} characters]"
+        elif key in {"content", "body"}:
+            safe[key] = f"[{len(str(value))} characters]"
+        elif isinstance(value, (str, int, float, bool)) or value is None:
+            safe[key] = value if not isinstance(value, str) or len(value) <= 240 else value[:237] + "..."
+        elif isinstance(value, list):
+            safe[key] = f"[{len(value)} items]"
+        elif isinstance(value, dict):
+            safe[key] = "[object]"
+        else:
+            safe[key] = type(value).__name__
+    return safe
+
+
 def run_agent(
     task: str,
     generate: Callable[[list[dict[str, Any]]], str],
@@ -131,6 +164,7 @@ def run_agent(
     max_steps: int = MAX_STEPS,
     should_stop: Callable[[], bool] | None = None,
     initial_image: str | None = None,
+    on_activity: Callable[[dict[str, Any]], None] | None = None,
 ) -> str:
     user_content: Any = task
     if initial_image and initial_image.startswith("data:image/"):
@@ -148,11 +182,21 @@ def run_agent(
         {"role": "user", "content": user_content},
     ]
     step_limit = max(max_steps, 64) if desktop_task else max_steps
+    task_started = time.monotonic()
+    _activity(on_activity, "task_started", task=task[:240], step_limit=step_limit)
     for step in range(1, step_limit + 1):
         if should_stop and should_stop():
+            _activity(on_activity, "task_stopped", reason="User took control", step=step)
             return "stopped by you (Shift+Alt+R)"
-        reply = generate(messages)
+        _activity(on_activity, "model_started", step=step)
+        inference_started = time.monotonic()
+        try:
+            reply = generate(messages)
+        except Exception as exc:
+            _activity(on_activity, "model_failed", step=step, duration=round(time.monotonic() - inference_started, 3), error=f"{type(exc).__name__}: {exc}"[:500])
+            raise
         kind = parse_reply(reply)
+        _activity(on_activity, "model_finished", step=step, duration=round(time.monotonic() - inference_started, 3), response_kind=kind[0], requested_tool=kind[1] if kind[0] == "tool" else None)
 
         # A screen-inspection request is a vision question, not an agent task.
         # Accept ordinary prose as the final answer and never enter the tool
@@ -160,9 +204,12 @@ def run_agent(
         # and live_view captures instead of describing the image.
         if screen_inspection:
             if kind[0] == "done":
+                _activity(on_activity, "task_completed", step=step, summary=kind[1][:500], duration=round(time.monotonic() - task_started, 3))
                 return kind[1]
             if kind[0] == "invalid" and reply.strip():
+                _activity(on_activity, "task_completed", step=step, summary=reply.strip()[:500], duration=round(time.monotonic() - task_started, 3))
                 return reply.strip()
+            _activity(on_activity, "task_failed", step=step, reason="Model returned a tool call instead of a screen description")
             return (
                 "I couldn't describe the screen: the model returned a tool request "
                 "instead of a visual description. No desktop or project tools were run."
@@ -170,8 +217,10 @@ def run_agent(
 
         messages.append({"role": "assistant", "content": reply})
         if kind[0] == "done":
+            _activity(on_activity, "task_completed", step=step, summary=kind[1][:500], duration=round(time.monotonic() - task_started, 3))
             return kind[1]
         if kind[0] == "invalid":
+            _activity(on_activity, "invalid_response", step=step, response=reply.strip()[:500])
             messages.append({
                 "role": "user",
                 "content": "That was not a tool call or DONE. Reply with one JSON tool call, "
@@ -179,11 +228,14 @@ def run_agent(
             })
             continue
         _, name, args = kind
+        _activity(on_activity, "tool_started", step=step, tool=name, args=_safe_tool_args(name, args))
+        tool_started = time.monotonic()
         if screen_inspection and name in {"read_file", "write_file", "list_files", "run_command", "github_issues", "github_read_file", "github_push", "github_open_pr", "github_merge"}:
             return "I could not interpret the live screen image, so I stopped rather than inspect unrelated project files. Check that the selected Qwen3-VL model has its matching mmproj vision projector installed."
         if desktop_task and name not in DESKTOP_TOOLS:
             return f"stopped: the model requested non-desktop tool {name!r}; no project or GitHub action was run"
         result = tools.call(name, args)
+        _activity(on_activity, "tool_finished", step=step, tool=name, duration=round(time.monotonic() - tool_started, 3), status="denied" if result.startswith("denied:") else "error" if result.startswith("error:") else "completed", result="[image received]" if result.startswith("data:image/") else result[:700])
         if name in {"click", "move_mouse", "drag", "type_text", "press_key", "hotkey", "scroll"}:
             # Always feed the model a fresh frame after desktop input so it can
             # verify what changed before deciding on its next step.
@@ -207,4 +259,5 @@ def run_agent(
             })
         else:
             messages.append({"role": "user", "content": f"TOOL RESULT ({name}):\n{result}"})
+    _activity(on_activity, "task_failed", reason=f"Reached the {step_limit}-step limit", duration=round(time.monotonic() - task_started, 3))
     return f"stopped after {step_limit} steps without finishing"
