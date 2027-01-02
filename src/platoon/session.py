@@ -168,6 +168,48 @@ class Session:
 
     # ---- permissions, rules and the agent ------------------------------
 
+    @staticmethod
+    def _needs_tools(task: str) -> bool:
+        """Recognize requests that explicitly ask Platoon to take an action.
+
+        Ordinary conversation must not enter the strict tool-call protocol:
+        small local models otherwise spend several turns trying to format a
+        greeting or question as a tool call.
+        """
+        return bool(re.search(
+            r"\\b(create|make|build|write|edit|modify|change|fix|debug|run|execute|"
+            r"install|uninstall|download|upload|open|launch|start|close|quit|click|"
+            r"type|enter|press|move|drag|scroll|search|find|look up|browse|read|"
+            r"list|delete|remove|rename|copy|move|commit|push|pull|merge|deploy|"
+            r"compile|test|check|inspect|analyze|generate|save|send|submit)\\b",
+            task,
+            re.IGNORECASE,
+        ))
+
+    def _chat(self, task: str) -> None:
+        """Answer a conversational turn with one normal chat completion."""
+        runtime = self.runtime
+        self.io.say("Thinking...")
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    "You are Platoon, a helpful local AI assistant. Answer the user's "
+                    "message naturally and directly. This is ordinary conversation, "
+                    "not a computer-use task. Do not call tools, output JSON, or use "
+                    "DONE markers. Keep simple greetings and questions concise."
+                ),
+            },
+            {"role": "user", "content": task},
+        ]
+        try:
+            reply = runtime.complete(messages, max_tokens=min(self.reply_max_tokens, 512))
+        except Exception as exc:
+            self.io.say(f"Chat response failed: {type(exc).__name__}: {exc}")
+            return
+        reply = reply.strip()
+        self.io.say(reply or "The model returned an empty response. Try again or check the model installation.")
+
     def _load_granted(self) -> Tier:
         saved = load_config().get("granted_tier")
         if isinstance(saved, int) and 1 <= saved <= 4:
@@ -211,6 +253,10 @@ class Session:
         if not task.strip():
             self.io.say("Please enter a request.")
             return
+        if not self._needs_tools(task):
+            self._chat(task)
+            return
+
         rules = load_rules()
         granted = self._load_granted()
         approver = ui.ask_gui if ui.gui_available() else self._ask_approval
