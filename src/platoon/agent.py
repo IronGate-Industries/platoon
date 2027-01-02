@@ -140,7 +140,7 @@ def _safe_tool_args(name: str, args: dict[str, Any]) -> dict[str, Any]:
         lowered = key.lower()
         if any(word in lowered for word in ("password", "token", "secret", "credential", "api_key")):
             safe[key] = "[redacted]"
-        elif name == "type_text" and key == "text":
+        elif (name == "type_text" and key == "text") or (name == "run_command" and key == "command"):
             safe[key] = f"[{len(str(value))} characters]"
         elif key in {"content", "body"}:
             safe[key] = f"[{len(str(value))} characters]"
@@ -233,6 +233,8 @@ def run_agent(
         if screen_inspection and name in {"read_file", "write_file", "list_files", "run_command", "github_issues", "github_read_file", "github_push", "github_open_pr", "github_merge"}:
             return "I could not interpret the live screen image, so I stopped rather than inspect unrelated project files. Check that the selected Qwen3-VL model has its matching mmproj vision projector installed."
         if desktop_task and name not in DESKTOP_TOOLS:
+            reason = f"Desktop task blocked non-desktop tool {name!r}"
+            _activity(on_activity, "task_failed", step=step, reason=reason)
             return f"stopped: the model requested non-desktop tool {name!r}; no project or GitHub action was run"
         result = tools.call(name, args)
         _activity(on_activity, "tool_finished", step=step, tool=name, duration=round(time.monotonic() - tool_started, 3), status="denied" if result.startswith("denied:") else "error" if result.startswith("error:") else "completed", result="[image received]" if result.startswith("data:image/") else result[:700])
