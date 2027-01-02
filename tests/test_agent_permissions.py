@@ -12,7 +12,7 @@ import threading
 import pytest
 
 from platoon import github
-from platoon.agent import parse_reply, run_agent
+from platoon.agent import parse_reply, run_agent, system_prompt
 from platoon.permissions import Decision, Denied, Permissions, Request, Tier
 from platoon.rules import DEFAULT_RULES, load_rules
 from platoon.tools import ToolRunner
@@ -342,41 +342,50 @@ def test_agent_stops_at_the_step_limit(project):
     assert summary.startswith("stopped after 3 steps")
 
 
-def test_notepad_java_task_uses_direct_launch_and_no_vision_retry(project):
+def test_desktop_agent_selects_a_batched_direct_launch(project):
     class FakeTools:
         def __init__(self):
             self.calls = []
-            self.window_checks = 0
 
         def call(self, name, args):
             self.calls.append((name, args))
             if name == "find_window":
-                self.window_checks += 1
-                return "NOT_OPEN" if self.window_checks == 1 else "FOUND_FOCUSED: Untitled - Notepad"
+                return "NOT_OPEN"
             if name == "desktop_batch":
                 actions = args["actions"]
-                assert [item["tool"] for item in actions] == [
+                assert [action["tool"] for action in actions] == [
                     "launch_app", "wait_for_window", "type_text",
                 ]
                 assert actions[0]["args"] == {"app": "notepad"}
+                assert actions[1]["args"]["title"] == "Notepad"
                 assert "System.out.println" in actions[2]["args"]["text"]
-                return "1. launch_app: launched notepad (process 123)\\n2. wait_for_window: FOUND_FOCUSED\\n3. type_text: pasted source"
+                return (
+                    "1. launch_app: launched notepad (process 123)\\n"
+                    "2. wait_for_window: FOUND_FOCUSED: Untitled - Notepad\\n"
+                    "3. type_text: pasted Java source"
+                )
             raise AssertionError(f"unexpected tool: {name}")
 
     tools = FakeTools()
-    def unexpected_generate(_messages):
-        raise AssertionError("the deterministic Notepad path should not call the vision model")
-
+    actions = [
+        {"tool": "launch_app", "args": {"app": "notepad"}},
+        {"tool": "wait_for_window", "args": {"title": "Notepad", "timeout": 5}},
+        {"tool": "type_text", "args": {"text": 'public class Main { System.out.println("Hello World"); }'}},
+    ]
+    replies = iter([
+        json.dumps({"tool": "find_window", "args": {"title": "Notepad"}}),
+        json.dumps({"tool": "desktop_batch", "args": {"actions": actions}}),
+        "DONE: Java source pasted into Notepad. The window was confirmed before typing.",
+    ])
     result = run_agent(
         'Open Notepad and write a program in java that prints "Hello World!"',
-        unexpected_generate, tools, project, say=lambda s: None,
+        lambda _messages: next(replies), tools, project, say=lambda s: None,
     )
-    assert [name for name, _ in tools.calls] == ["find_window", "desktop_batch", "find_window"]
-    assert "pasted into Notepad successfully" in result
-    assert "not independently OCR-verified" in result
+    assert [name for name, _ in tools.calls] == ["find_window", "desktop_batch"]
+    assert "Java source pasted" in result
 
 
-def test_notepad_java_task_preserves_existing_document_in_new_tab(project):
+def test_desktop_agent_preserves_existing_document_in_new_tab(project):
     class FakeTools:
         def __init__(self):
             self.calls = []
@@ -390,21 +399,34 @@ def test_notepad_java_task_preserves_existing_document_in_new_tab(project):
                 assert actions[0] == {"tool": "hotkey", "args": {"keys": ["ctrl", "n"]}}
                 assert actions[1]["tool"] == "type_text"
                 assert "System.out.println" in actions[1]["args"]["text"]
-                return "1. hotkey: pressed ctrl+n\\n2. type_text: pasted source"
+                assert not any(
+                    action["tool"] == "hotkey" and action["args"].get("keys") == ["ctrl", "a"]
+                    for action in actions
+                )
+                return "1. hotkey: pressed ctrl+n\\n2. type_text: pasted Java source"
             raise AssertionError(f"unexpected tool: {name}")
 
     tools = FakeTools()
+    actions = [
+        {"tool": "hotkey", "args": {"keys": ["ctrl", "n"]}},
+        {"tool": "type_text", "args": {"text": 'public class Main { System.out.println("Hello World"); }'}},
+    ]
+    replies = iter([
+        json.dumps({"tool": "find_window", "args": {"title": "Notepad"}}),
+        json.dumps({"tool": "desktop_batch", "args": {"actions": actions}}),
+        "DONE: Java source pasted into a new Notepad tab; the previous document was preserved.",
+    ])
     result = run_agent(
         'Open Notepad and write a program in java that prints "Hello World"',
-        lambda _messages: (_ for _ in ()).throw(AssertionError("unexpected model call")),
-        tools, project, say=lambda s: None,
+        lambda _messages: next(replies), tools, project, say=lambda s: None,
     )
-    assert [name for name, _ in tools.calls] == ["find_window", "desktop_batch", "find_window"]
-    assert not any(
-        name == "desktop_batch" and any(
-            action["tool"] == "hotkey" and action["args"].get("keys") == ["ctrl", "a"]
-            for action in args["actions"]
-        )
-        for name, args in tools.calls
-    )
-    assert "pasted into Notepad successfully" in result
+    assert [name for name, _ in tools.calls] == ["find_window", "desktop_batch"]
+    assert "previous document was preserved" in result
+
+
+def test_desktop_prompt_encourages_state_aware_batched_execution(tmp_path):
+    prompt = system_prompt(tmp_path, desktop_task=True)
+    assert "launch_app" in prompt
+    assert "desktop_batch" in prompt
+    assert "Never use Ctrl+A" in prompt
+    assert "overwrite existing content blindly" in prompt
